@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert'),fs=require('fs'),path=require('path');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const src=html.split('/*CORE*/')[1].split('/*ENDCORE*/')[0];
-const C=new Function(src+';return{addHolidays,mergeStores,seal,unseal,cleanStore,cleanPerson,mergePerson,bothOff,num,iso,dow,defaults,holidays,dayInfo,tally,builtin,parseHolidayFile,clean,easter}')();
+const C=new Function(src+';return{addLeaveTo,addHolidays,mergeStores,seal,unseal,cleanStore,cleanPerson,mergePerson,bothOff,num,iso,dow,defaults,holidays,dayInfo,tally,builtin,parseHolidayFile,clean,easter}')();
 const obs=(s,y)=>[...C.holidays(s,y,y)].map(([n])=>C.iso(n));
 test('Easter and movable federal holidays',()=>{
   assert.equal(C.iso(C.easter(2027)),'2027-03-28');assert.equal(C.iso(C.easter(2028)),'2028-04-16');
@@ -83,4 +83,9 @@ test('add a holiday to both without duplicates',()=>{
   b.custom=[{...day}];
   assert.equal(C.addHolidays([a,b],[day]),1);assert.equal(a.custom.length,1);assert.equal(b.custom.length,1);
   assert.equal(C.addHolidays([a,b],[day]),0);
+});
+test('book time off for both without duplicates',()=>{
+  const a=C.defaults(),b=C.defaults(),e={from:'2027-03-01',to:'2027-03-05',type:'Vacation',note:'',half:false};
+  C.addLeaveTo([a,b],e);C.addLeaveTo([a,b],e);
+  assert.equal(a.leave.length,1);assert.equal(b.leave.length,1);assert.notEqual(a.leave[0],b.leave[0]);
 });

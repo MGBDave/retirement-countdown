@@ -86,6 +86,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
     <label for="ltype">Type</label><select id="ltype"><option>Vacation</option><option>Personal</option><option>Sick</option><option>Pre-retirement leave</option><option>Other</option></select>
     <label for="lnote">Note (optional)</label><input type="text" id="lnote" maxlength="80">
     <label><input type="checkbox" id="lhalf"> Half days</label>
+    <label class="bothLeave" hidden><input type="checkbox" id="lBoth"> Add to both</label>
     <div class="mut" id="preview"></div>
     <div class="btns"><button class="pri" id="addLeave">Add to days off</button></div>
   </div>
@@ -104,6 +105,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
     <div class="key"><span><i style="background:var(--hol)"></i>Holiday</span><span><i style="background:var(--leave)"></i>Time off</span><span><i style="background:var(--flex)"></i>Scheduled day off</span><span><i style="background:var(--acc)"></i>Last day</span><span id="otherKey" hidden></span></div>
   </div>
   <div class="card" id="selBox" hidden><b id="selText"></b><div class="mut">Tap a second day to select a range.</div>
+    <label class="bothLeave" hidden><input type="checkbox" id="cBoth"> Vacation: add to both</label>
     <div class="btns"><button class="pri" data-act="vac">Vacation</button><button data-act="off">Day off</button><button data-act="work">Working day</button><button data-act="reset">Reset</button></div>
   </div>
 </section>
@@ -323,9 +325,12 @@ function addHolidays(people,list){
     for(const h of list)if(!have.has(h.date)&&p.custom.length<2000){have.add(h.date);p.custom.push({date:h.date,name:h.name});added.add(h.date)}}
   return added.size;
 }
+const sameLeave=(a,b)=>a.from===b.from&&a.to===b.to&&a.type===b.type&&a.half===b.half;
+// Books the same time off for each person who doesn't already have it.
+function addLeaveTo(people,entry){for(const p of people)if(!p.leave.some(l=>sameLeave(l,entry)))p.leave.push({...entry})}
 /*ENDCORE*/
 
-const VERSION='1.3';
+const VERSION='1.4';
 const KEY='retirement-countdown';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -390,7 +395,7 @@ function render(){
   $('lastDay').value=S.lastDay;$('startDay').value=S.startDay;$('countToday').checked=S.countToday;
   $('dow').innerHTML=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<label>${d}<input type="checkbox" data-dow="${i}" ${S.workDays.includes(i)?'checked':''}></label>`).join('');
   $('patList').innerHTML=S.patterns.map((p,i)=>row(`<b>${esc(p.label)}</b><br><span class="mut">${p.every===1?'Every':'Every '+p.every+(p.every===2?'nd':p.every===3?'rd':'th')} ${nice(num(p.anchor),{weekday:'long'})}, counted from ${nice(num(p.anchor))}</span>`,del('patterns',i))).join('');
-  $('hBoth').disabled=P.people.length<2;$('bothHint').hidden=P.people.length>1;$('preset').value=S.preset;$('hrule').value=S.hrule;
+  document.querySelectorAll('.bothLeave').forEach(el=>el.hidden=P.people.length<2);$('hBoth').disabled=P.people.length<2;$('bothHint').hidden=P.people.length>1;$('preset').value=S.preset;$('hrule').value=S.hrule;
   const hEnd=end??t+365,rows=[];
   // skipped ones stay listed so they can be ticked again
   const all=holidays({...S,skipped:[]},new Date(t*DAY).getUTCFullYear(),new Date(hEnd*DAY).getUTCFullYear()+1);
@@ -490,12 +495,15 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.go)go(d.go);
   if(d.who){P.active=+d.who;sel=null;use();save()}
-  if(d.del){if(confirm('Remove this entry?')){S[d.del].splice(+d.i,1);save()}}
+  if(d.del){if(confirm('Remove this entry?')){
+    const[gone]=S[d.del].splice(+d.i,1),o=otherPerson();
+    if(d.del==='leave'&&o){const i=o.leave.findIndex(l=>sameLeave(l,gone));if(i>=0&&confirm(`${o.name} has the same time off. Remove it there too?`))o.leave.splice(i,1)}
+    save()}}
   if(d.delhol){S.custom=S.custom.filter(c=>c.date+'|'+c.name!==d.delhol);save()}
   if(d.day){const n=+d.day;sel=sel&&sel[0]===sel[1]&&n!==sel[0]?[Math.min(n,sel[0]),Math.max(n,sel[0])]:[n,n];render()}
   if(d.act&&sel){
     const[a,z]=sel;
-    if(d.act==='vac')S.leave.push({from:iso(a),to:iso(z),type:'Vacation',note:'',half:false});
+    if(d.act==='vac'){addLeaveTo(leavePeople('cBoth'),{from:iso(a),to:iso(z),type:'Vacation',note:'',half:false});$('cBoth').checked=false}
     else for(let n=a;n<=z;n++){if(d.act==='reset')delete S.overrides[iso(n)];else S.overrides[iso(n)]=d.act}
     if(d.act==='reset')S.leave=S.leave.filter(l=>num(l.to)<a||num(l.from)>z);
     sel=null;save();
@@ -514,15 +522,17 @@ $('to').onchange=$('lhalf').onchange=()=>preview();
 $('addLeave').onclick=()=>{
   const from=$('from').value,to=$('to').value;
   if(!from||!to||to<from)return toast('Pick a From and To date');
-  if(S.leave.some(l=>l.from<=to&&l.to>=from)&&!confirm('This overlaps time off you already booked. Add anyway?'))return;
-  S.leave.push({from,to,type:$('ltype').value,note:$('lnote').value.trim(),half:$('lhalf').checked});
-  $('from').value=$('to').value=$('lnote').value='';$('lhalf').checked=false;save();toast('Added');
+  const who=leavePeople('lBoth');
+  if(who.some(p=>p.leave.some(l=>l.from<=to&&l.to>=from))&&!confirm('This overlaps time off already booked. Add anyway?'))return;
+  addLeaveTo(who,{from,to,type:$('ltype').value,note:$('lnote').value.trim(),half:$('lhalf').checked});
+  $('from').value=$('to').value=$('lnote').value='';$('lhalf').checked=$('lBoth').checked=false;save();toast('Added');
 };
 $('addPat').onclick=()=>{
   const a=$('pAnchor').value;if(!a)return toast('Pick a date you have off');
   S.patterns.push({anchor:a,every:+$('pEvery').value,label:$('pLabel').value.trim()||'Scheduled day off'});
   $('pAnchor').value=$('pLabel').value='';save();toast('Added');
 };
+const leavePeople=box=>P.people.length>1&&$(box).checked?P.people:[S];
 const holidayPeople=()=>P.people.length>1&&$('hBoth').checked?P.people:[S];
 $('addHol').onclick=()=>{
   const date=$('hDate').value;if(!date)return toast('Pick a date');
