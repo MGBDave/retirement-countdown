@@ -89,3 +89,9 @@ test('book time off for both without duplicates',()=>{
   C.addLeaveTo([a,b],e);C.addLeaveTo([a,b],e);
   assert.equal(a.leave.length,1);assert.equal(b.leave.length,1);assert.notEqual(a.leave[0],b.leave[0]);
 });
+test('booking time off clears "working day" marks in that range only',()=>{
+  const s=C.defaults();s.overrides={'2026-12-22':'work','2027-01-05':'work'};
+  const e={from:'2026-12-22',to:'2027-01-01',type:'Vacation',note:'',half:false};
+  s.leave=[{...e}];C.addLeaveTo([s],e);
+  assert.deepEqual(s.overrides,{'2027-01-05':'work'});assert.equal(s.leave.length,1);
+});

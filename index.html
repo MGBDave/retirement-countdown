@@ -50,6 +50,7 @@ button.x{min-height:36px;padding:4px 12px;color:var(--danger)}
 .cal .last{background:var(--acc);color:var(--accink);font-weight:800}
 .who{display:flex;gap:8px;margin-top:8px}.who button{flex:1}.who:empty{display:none}
 [hidden]{display:none!important}
+.cal button.forced{border:2px dashed var(--ink)}
 .cal button.other{box-shadow:inset 0 -5px var(--ink)}
 #ver{display:block;margin:0 auto;border:0;background:none;color:var(--mut);font-size:.75rem;min-height:32px;padding:4px}
 .key{display:flex;flex-wrap:wrap;gap:10px;font-size:.8rem;margin-top:10px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px}
@@ -102,7 +103,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
   <div class="card">
     <div class="row"><button id="prev" aria-label="Previous month">‹</button><b id="month"></b><button id="next" aria-label="Next month">›</button></div>
     <div class="cal" id="cal"></div>
-    <div class="key"><span><i style="background:var(--hol)"></i>Holiday</span><span><i style="background:var(--leave)"></i>Time off</span><span><i style="background:var(--flex)"></i>Scheduled day off</span><span><i style="background:var(--acc)"></i>Last day</span><span id="otherKey" hidden></span></div>
+    <div class="key"><span><i style="background:var(--hol)"></i>Holiday</span><span><i style="background:var(--leave)"></i>Time off</span><span><i style="background:var(--flex)"></i>Scheduled day off</span><span><i style="background:var(--acc)"></i>Last day</span><span>Dashed: marked as working day</span><span id="otherKey" hidden></span></div>
   </div>
   <div class="card" id="selBox" hidden><b id="selText"></b><div class="mut">Tap a second day to select a range.</div>
     <label class="bothLeave" hidden><input type="checkbox" id="cBoth"> Vacation: add to both</label>
@@ -327,10 +328,13 @@ function addHolidays(people,list){
 }
 const sameLeave=(a,b)=>a.from===b.from&&a.to===b.to&&a.type===b.type&&a.half===b.half;
 // Books the same time off for each person who doesn't already have it.
-function addLeaveTo(people,entry){for(const p of people)if(!p.leave.some(l=>sameLeave(l,entry)))p.leave.push({...entry})}
+function addLeaveTo(people,entry){for(const p of people){
+  // booking time off replaces any earlier "working day" mark on those dates
+  for(const[k,v]of Object.entries(p.overrides))if(v==='work'&&k>=entry.from&&k<=entry.to)delete p.overrides[k];
+  if(!p.leave.some(l=>sameLeave(l,entry)))p.leave.push({...entry})}}
 /*ENDCORE*/
 
-const VERSION='1.4';
+const VERSION='1.5';
 const KEY='retirement-countdown';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -390,7 +394,7 @@ function render(){
   }
   $('nag').hidden=!(S.leave.length+S.patterns.length)||(S.lastExport&&t-num(S.lastExport)<=30)||t-num(S.startDay)<=30;
 
-  $('leaveList').innerHTML=S.leave.map((l,i)=>[l,i]).sort((a,b)=>a[0].from.localeCompare(b[0].from)).map(([l,i])=>row(`<b>${esc(l.type)}</b>${l.note?' – '+esc(l.note):''}<br><span class="mut">${nice(num(l.from))}${l.to!==l.from?' to '+nice(num(l.to)):''} · ${leaveDays(l,hol)} working day(s)</span>`,del('leave',i))).join('')||'<div class="mut">None yet.</div>';
+  $('leaveList').innerHTML=S.leave.map((l,i)=>[l,i]).sort((a,b)=>a[0].from.localeCompare(b[0].from)).map(([l,i])=>row(`<b>${esc(l.type)}</b>${l.note?' – '+esc(l.note):''}<br><span class="mut">${nice(num(l.from))}${l.to!==l.from?' to '+nice(num(l.to)):''} · ${leaveDays(l,hol)} working day(s)${markedWork(l)?` · <b>${markedWork(l)} marked as working</b>`:''}</span>`,del('leave',i))).join('')||'<div class="mut">None yet.</div>';
   $('bank').value=S.bank||'';
   $('lastDay').value=S.lastDay;$('startDay').value=S.startDay;$('countToday').checked=S.countToday;
   $('dow').innerHTML=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<label>${d}<input type="checkbox" data-dow="${i}" ${S.workDays.includes(i)?'checked':''}></label>`).join('');
@@ -403,6 +407,7 @@ function render(){
   $('holList').innerHTML=rows.join('');
   renderCal(hol,t,end,oh);preview(hol);
 }
+const markedWork=l=>Object.entries(S.overrides).filter(([k,v])=>v==='work'&&k>=l.from&&k<=l.to).length;
 function leaveDays(l,hol){const s={...S,leave:[],overrides:{}};let c=0;for(let n=num(l.from);n<=num(l.to);n++)c+=dayInfo(s,hol,n).work*(l.half?.5:1);return c}
 function preview(hol){
   const a=$('from').value,b=$('to').value;
@@ -416,7 +421,7 @@ function renderCal(hol,t,end,oh){
   $('month').textContent=nice(first,{month:'long',year:'numeric'});
   let h=['S','M','T','W','T','F','S'].map(d=>`<div class="hd">${d}</div>`).join('')+'<div></div>'.repeat(dow(first));
   for(let n=first;n<first+len;n++){const i=dayInfo(S,hol,n);
-    const c=[i.kind,n<t?'past':'',n===t?'today':'',n===end?'last':'',sel&&n>=sel[0]&&n<=sel[1]?'sel':'',o&&['leave','flex','half'].includes(dayInfo(o,oh,n).kind)?'other':''].join(' ');
+    const c=[i.kind,n<t?'past':'',n===t?'today':'',n===end?'last':'',sel&&n>=sel[0]&&n<=sel[1]?'sel':'',o&&['leave','flex','half'].includes(dayInfo(o,oh,n).kind)?'other':'',S.overrides[iso(n)]==='work'?'forced':''].join(' ');
     h+=`<button class="${c}" data-day="${n}" title="${esc(i.label)}" aria-label="${nice(n)}: ${esc(i.label)}">${n-first+1}</button>`}
   $('cal').innerHTML=h;
   $('selBox').hidden=!sel;
@@ -504,8 +509,12 @@ document.addEventListener('click',e=>{
   if(d.act&&sel){
     const[a,z]=sel;
     if(d.act==='vac'){addLeaveTo(leavePeople('cBoth'),{from:iso(a),to:iso(z),type:'Vacation',note:'',half:false});$('cBoth').checked=false}
-    else for(let n=a;n<=z;n++){if(d.act==='reset')delete S.overrides[iso(n)];else S.overrides[iso(n)]=d.act}
-    if(d.act==='reset')S.leave=S.leave.filter(l=>num(l.to)<a||num(l.from)>z);
+    else if(d.act==='reset'){
+      // first clear day marks; only offer to delete bookings when there are none
+      let cleared=0;for(let n=a;n<=z;n++)if(S.overrides[iso(n)]){delete S.overrides[iso(n)];cleared++}
+      const keep=S.leave.filter(l=>num(l.to)<a||num(l.from)>z);
+      if(!cleared&&keep.length<S.leave.length&&confirm('Delete the whole time-off booking(s) covering these dates?'))S.leave=keep;
+    }else for(let n=a;n<=z;n++)S.overrides[iso(n)]=d.act;
     sel=null;save();
   }
 });
