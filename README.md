@@ -1,0 +1,29 @@
+# Retirement Countdown
+
+A phone-friendly web app showing the number of **working days left until retirement**.
+No accounts, no server: everything stays in your browser's storage.
+
+## Features
+- Last day of work, regular work week, repeating days off (e.g. every second Friday)
+- Built-in holidays for any year: Canada federal public service, Ontario, US federal
+- Holidays on a non-working day can move to your next working day
+- Import holidays from `.ics` or `.csv`; add or untick single holidays
+- Vacation and other leave by date range, half days, and unbooked leave
+- Calendar view with tap-to-select ranges
+- Export / import a JSON backup
+- Works offline and installs to the home screen
+
+## Use it on a phone
+Host the folder on any HTTPS site (for example GitHub Pages), open the address, then:
+- **iPhone (Safari):** Share → Add to Home Screen
+- **Android (Chrome):** ⋮ → Add to Home screen / Install app
+
+Add it to the home screen *before* entering your data. On iPhone the installed app
+keeps its own storage, and Safari can clear data for sites that go unused.
+
+## Holiday file formats
+`.ics` calendar files, or `.csv` / text with one `YYYY-MM-DD,Name` per line.
+Imported dates are used exactly as written.
+
+## Development
+`node --test test/core.test.js`
