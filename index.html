@@ -29,7 +29,7 @@ h2{font-size:1.05rem;margin:0 0 8px}
 .mut{color:var(--mut);font-size:.88rem}
 label{display:block;font-size:.88rem;color:var(--mut);margin:10px 0 2px}
 input,select,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px;min-height:44px}
-input[type=date],input[type=text],input[type=number],select{width:100%;-webkit-appearance:none;appearance:none}
+input[type=date],input[type=text],input[type=password],input[type=number],select{width:100%;-webkit-appearance:none;appearance:none}
 select{-webkit-appearance:auto;appearance:auto}
 input[type=checkbox]{min-height:0;width:20px;height:20px;accent-color:var(--acc)}
 input[type=file]{display:none}
@@ -74,6 +74,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
     <div class="card"><h2>Coming up</h2><div id="upcoming"></div></div>
     <div class="btns"><button id="share">Share the number</button></div>
   </div>
+  <div class="sub mut" id="syncHome"></div>
   <div class="card" id="nag" hidden>No backup in over 30 days. <button id="nagExport">Export now</button></div>
 </section>
 
@@ -112,7 +113,15 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
     <label for="pname">Name for the selected schedule</label><input type="text" id="pname" maxlength="20">
     <div class="btns"><button id="addPerson">Add partner</button><button id="removePerson" class="x">Remove this person</button></div>
     <div class="btns"><button class="pri" id="sendOne">Send this schedule</button><button id="getOne">Receive a schedule</button></div>
-    <div class="mut">To stay in step, send your schedule after you change it. The other person taps Receive and picks the file.</div>
+    <div class="mut">Without Sync below, send your schedule after you change it and the other person taps Receive.</div>
+  </div>
+  <div class="card"><h2>Sync</h2>
+    <div class="mut">Keeps both phones up to date through an encrypted file in a private GitHub repo.</div>
+    <label for="sRepo">Private data repo (owner/name)</label><input type="text" id="sRepo" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <label for="sToken">GitHub access token</label><input type="password" id="sToken" autocomplete="off">
+    <label for="sPass">Sync password (same on both phones)</label><input type="password" id="sPass" autocomplete="off">
+    <div class="btns"><button class="pri" id="sConnect">Connect and sync</button><button id="sOff">Disconnect</button></div>
+    <div class="mut" id="syncState" role="status">Not set up</div>
   </div>
   <div class="card"><h2>Retirement</h2>
     <label for="lastDay">Last day of work</label><input type="date" id="lastDay">
@@ -131,6 +140,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
   <div class="card"><h2>Holidays</h2>
     <label for="preset">Built-in set (all years)</label><select id="preset"><option value="fed">Canada – federal public service</option><option value="on">Ontario statutory</option><option value="us">US federal</option><option value="none">None</option></select>
     <label for="hrule">If a holiday lands on a day you don't work</label><select id="hrule"><option value="next">Move it to my next working day</option><option value="lose">Don't move it</option></select>
+    <label id="bothRow" hidden><input type="checkbox" id="hBoth" checked> Add to both (imported and single holidays)</label>
     <div class="btns"><button id="impHol">Import .ics or .csv</button><input type="file" id="holFile" accept=".ics,.csv,.txt,text/calendar,text/csv"></div>
     <label for="hDate">Add one holiday</label><div class="grid2"><input type="date" id="hDate"><input type="text" id="hName" placeholder="Name" maxlength="60"></div>
     <div class="btns"><button id="addHol">Add holiday</button></div>
@@ -246,13 +256,14 @@ function clean(x){
   return s;
 }
 const newId=()=>Math.random().toString(36).slice(2,10);
-function cleanPerson(x){const s=clean(x);s.id=String(x.id||newId()).slice(0,20);s.name=String(x.name||'Me').trim().slice(0,20)||'Me';return s}
+function cleanPerson(x){const s=clean(x);s.id=String(x.id||newId()).slice(0,20);s.name=String(x.name||'Me').trim().slice(0,20)||'Me';s.updated=+x.updated||0;return s}
 // Reads a full backup, a single shared schedule, or a version 1 file.
 function cleanStore(x){
   if(!x||x.app!=='retirement-countdown')throw new Error('Not a countdown file');
   const people=(Array.isArray(x.people)?x.people:[x]).slice(0,4).map(p=>cleanPerson({...p,app:x.app}));
   if(!people.length)throw new Error('Empty file');
-  return{app:x.app,version:2,active:Math.max(0,Math.min(people.length-1,x.active|0)),people};
+  const deleted={};for(const[k,v]of Object.entries(x.deleted||{}))if(+v>0)deleted[String(k).slice(0,20)]=+v;
+  return{app:x.app,version:2,active:Math.max(0,Math.min(people.length-1,x.active|0)),people,deleted};
 }
 function mergePerson(store,p){
   const only=store.people[0];
@@ -270,6 +281,45 @@ function bothOff(a,ha,b,hb,from,to,max){
     if(!x.work&&!y.work&&!(x.kind==='rest'&&y.kind==='rest'))out.push({n,a:x,b:y})}
   return out;
 }
+const untouched=p=>p.name==='Me'&&!p.lastDay&&!p.leave.length&&!p.patterns.length;
+// Newest edit of each person wins; a removal beats older edits.
+function mergeStores(local,remote){
+  const deleted={...remote.deleted};
+  for(const[k,v]of Object.entries(local.deleted||{}))deleted[k]=Math.max(v,deleted[k]||0);
+  const out=[];
+  for(const p of[...remote.people,...local.people.filter(p=>!(untouched(p)&&remote.people.length))]){
+    const i=out.findIndex(o=>o.id===p.id||(p.name!=='Me'&&o.name.toLowerCase()===p.name.toLowerCase()));
+    if(i<0)out.push(p);else if(p.updated>out[i].updated)out[i]={...p,id:out[i].id};
+  }
+  const people=out.filter(p=>!(deleted[p.id]&&deleted[p.id]>=p.updated)).slice(0,4);
+  if(!people.length)return local;
+  const me=local.people[local.active];
+  const active=people.findIndex(p=>p.id===me.id||(me.name!=='Me'&&p.name.toLowerCase()===me.name.toLowerCase()));
+  return{app:local.app,version:2,active:Math.max(0,active),people,deleted};
+}
+const b64=u=>{let s='';for(const c of u)s+=String.fromCharCode(c);return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function keyFrom(password,salt){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function seal(obj,password){
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},await keyFrom(password,salt),new TextEncoder().encode(JSON.stringify(obj)));
+  return JSON.stringify({v:1,salt:b64(salt),iv:b64(iv),data:b64(new Uint8Array(data))});
+}
+async function unseal(text,password){
+  const x=JSON.parse(text);
+  const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(x.iv)},await keyFrom(password,unb64(x.salt)),unb64(x.data));
+  return JSON.parse(new TextDecoder().decode(data));
+}
+// Adds holidays to each person, skipping dates they already have. Returns how many dates were new.
+function addHolidays(people,list){
+  const added=new Set();
+  for(const p of people){const have=new Set(p.custom.map(c=>c.date));
+    for(const h of list)if(!have.has(h.date)&&p.custom.length<2000){have.add(h.date);p.custom.push({date:h.date,name:h.name});added.add(h.date)}}
+  return added.size;
+}
 /*ENDCORE*/
 
 const KEY='retirement-countdown';
@@ -283,9 +333,15 @@ function fresh(){return{app:KEY,version:2,active:0,people:[cleanPerson(defaults(
 function use(){S=P.people[P.active];for(const p of P.people)if(!p.startDay)p.startDay=iso(today())}
 if(!P)P=fresh();
 use();
+const sig=p=>JSON.stringify({...p,updated:0,lastExport:''});
+let snap=new Map();
+const resnap=()=>snap=new Map(P.people.map(p=>[p.id,sig(p)]));
+resnap();
+// Note when each person's schedule last changed, so sync can pick the newest.
+function stamp(){for(const p of P.people)if(snap.get(p.id)!==sig(p))p.updated=Date.now();resnap()}
 let view=new Date(today()*DAY),sel=null,toastT;
 function toast(m){$('toast').textContent=m;$('toast').style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>$('toast').style.display='none',3000)}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){toast('Could not save on this device. Export a backup.')}render()}
+function save(){stamp();queueSync();try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){toast('Could not save on this device. Export a backup.')}render()}
 const otherPerson=()=>P.people.length>1?P.people[(P.active+1)%P.people.length]:null;
 const row=(a,b)=>`<div class="row"><span>${a}</span><span>${b}</span></div>`;
 const del=(k,i)=>`<button class="x" data-del="${k}" data-i="${i}" aria-label="Remove">✕</button>`;
@@ -330,7 +386,7 @@ function render(){
   $('lastDay').value=S.lastDay;$('startDay').value=S.startDay;$('countToday').checked=S.countToday;
   $('dow').innerHTML=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<label>${d}<input type="checkbox" data-dow="${i}" ${S.workDays.includes(i)?'checked':''}></label>`).join('');
   $('patList').innerHTML=S.patterns.map((p,i)=>row(`<b>${esc(p.label)}</b><br><span class="mut">${p.every===1?'Every':'Every '+p.every+(p.every===2?'nd':p.every===3?'rd':'th')} ${nice(num(p.anchor),{weekday:'long'})}, counted from ${nice(num(p.anchor))}</span>`,del('patterns',i))).join('');
-  $('preset').value=S.preset;$('hrule').value=S.hrule;
+  $('bothRow').hidden=P.people.length<2;$('preset').value=S.preset;$('hrule').value=S.hrule;
   const hEnd=end??t+365,rows=[];
   // skipped ones stay listed so they can be ticked again
   const all=holidays({...S,skipped:[]},new Date(t*DAY).getUTCFullYear(),new Date(hEnd*DAY).getUTCFullYear()+1);
@@ -378,8 +434,51 @@ function receive(text){
     const r=mergePerson(P,p);use();save();toast(r==='full'?'Too many people saved':`${p.name} ${r}`);
   }else{
     if(!confirm('Replace everything on this device with this backup?'))return;
-    P=next;use();save();toast('Backup restored');
+    P={...next,deleted:P.deleted};use();save();toast('Backup restored');
   }
+}
+const SKEY=KEY+'-sync',FILE='countdown.enc';
+let syncing=false,again=false,syncT;
+const syncConfig=()=>{try{return JSON.parse(localStorage.getItem(SKEY))}catch(e){return null}};
+function syncStatus(m){$('syncState').textContent=m;$('syncHome').textContent=syncConfig()?m:''}
+function queueSync(){if(!syncConfig())return;clearTimeout(syncT);syncT=setTimeout(sync,2000)}
+async function sync(){
+  const c=syncConfig();if(!c)return;
+  if(syncing){again=true;return}
+  syncing=true;syncStatus('Syncing…');
+  const api=`https://api.github.com/repos/${c.repo}`;
+  const call=(url,opt={})=>fetch(url,{...opt,cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+c.token}});
+  const fail=m=>{throw Object.assign(new Error(m),{shown:true})};
+  try{
+    for(let attempt=0;;attempt++){
+      const r=await call(`${api}/contents/${FILE}`);
+      let remote=null,sha;
+      if(r.status===401)fail('GitHub rejected the token. It may have expired.');
+      if(r.status===404){const repo=await call(api);if(!repo.ok)fail('Repo not found, or the token has no access to it.')}
+      else if(!r.ok)fail(`GitHub error ${r.status}`);
+      else{
+        const j=await r.json();sha=j.sha;
+        try{remote=cleanStore(await unseal(atob(j.content.replace(/\s/g,'')),c.password))}catch(e){fail('Wrong password for the synced file.')}
+      }
+      // merge with what is on the phone now, including edits made while waiting
+      stamp();
+      if(remote){
+        const merged=mergeStores(P,remote),changed=JSON.stringify(merged)!==JSON.stringify(P);
+        if(changed){P=merged;use();resnap();localStorage.setItem(KEY,JSON.stringify(P));sel=null;render()}
+      }
+      const shared=s=>JSON.stringify([s.people,s.deleted]);
+      if(remote&&shared(remote)===shared(P))break;
+      const body={message:'sync',content:btoa(await seal({...P,active:0},c.password)),...(sha&&{sha})};
+      const w=await call(`${api}/contents/${FILE}`,{method:'PUT',body:JSON.stringify(body)});
+      if(w.ok)break;
+      // the other phone saved first: fetch again and merge
+      if((w.status===409||w.status===422)&&attempt<3)continue;
+      fail(w.status===403||w.status===404?'The token cannot write. Give it Contents: Read and write.':`GitHub error ${w.status}`);
+    }
+    syncStatus('Synced '+new Date().toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit'}));
+  }catch(e){syncStatus(e.shown?e.message:'Not synced. Will retry when you are online.')}
+  syncing=false;
+  if(again){again=false;queueSync()}
 }
 function go(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===id));scrollTo(0,0)}
 
@@ -420,13 +519,17 @@ $('addPat').onclick=()=>{
   S.patterns.push({anchor:a,every:+$('pEvery').value,label:$('pLabel').value.trim()||'Scheduled day off'});
   $('pAnchor').value=$('pLabel').value='';save();toast('Added');
 };
-$('addHol').onclick=()=>{const date=$('hDate').value;if(!date)return toast('Pick a date');S.custom.push({date,name:$('hName').value.trim()||'Holiday'});$('hDate').value=$('hName').value='';save();toast('Holiday added')};
+const holidayPeople=()=>P.people.length>1&&$('hBoth').checked?P.people:[S];
+$('addHol').onclick=()=>{
+  const date=$('hDate').value;if(!date)return toast('Pick a date');
+  const n=addHolidays(holidayPeople(),[{date,name:$('hName').value.trim()||'Holiday'}]);
+  $('hDate').value=$('hName').value='';save();toast(n?'Holiday added':'That date is already a holiday');
+};
 $('impHol').onclick=()=>$('holFile').click();
 $('holFile').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
-  const have=new Set(S.custom.map(c=>c.date));
-  const found=parseHolidayFile(await f.text(),S.lastDay?+S.lastDay.slice(0,4):new Date().getFullYear()+5).filter(h=>!have.has(h.date)&&have.add(h.date));
-  S.custom.push(...found.slice(0,1000));save();toast(found.length?`Imported ${found.length} holiday(s)`:'No new dates found');
+  const found=parseHolidayFile(await f.text(),S.lastDay?+S.lastDay.slice(0,4):new Date().getFullYear()+5).slice(0,1000);
+  const n=addHolidays(holidayPeople(),found);save();toast(n?`Imported ${n} holiday(s)`:'No new dates found');
 };
 $('export').onclick=$('nagExport').onclick=exportData;
 $('import').onclick=()=>$('impFile').click();
@@ -439,6 +542,16 @@ $('sendOne').onclick=()=>{
   if(S.name==='Me')return toast('Give this schedule your name first');
   sendFile(`schedule-${S.name.replace(/[^\p{L}\p{N}]+/gu,'-')}.json`,{...S,app:KEY,share:true},()=>{});
 };
+{const c=syncConfig(),m=location.hostname.match(/^([^.]+)\.github\.io$/);
+$('sRepo').value=c?.repo||(m?m[1]+'/retirement-countdown-data':'');$('sToken').value=c?.token||'';$('sPass').value=c?.password||''}
+$('sConnect').onclick=()=>{
+  const repo=$('sRepo').value.trim(),token=$('sToken').value.trim(),password=$('sPass').value;
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||!token)return toast('Enter the repo and token');
+  if(password.length<8)return toast('Use a password of at least 8 characters');
+  localStorage.setItem(SKEY,JSON.stringify({repo,token,password}));sync();
+};
+$('sOff').onclick=()=>{localStorage.removeItem(SKEY);$('sToken').value=$('sPass').value='';syncStatus('Not set up')};
+addEventListener('online',sync);
 $('pname').onchange=e=>{S.name=e.target.value.trim()||'Me';save()};
 $('addPerson').onclick=()=>{
   const name=(prompt("Partner's name")||'').trim().slice(0,20);if(!name)return;
@@ -446,17 +559,18 @@ $('addPerson').onclick=()=>{
   P.people.push(cleanPerson({app:KEY,name,preset:S.preset,hrule:S.hrule,custom:S.custom,startDay:iso(today())}));
   P.active=P.people.length-1;sel=null;use();save();toast(`Now set ${name}'s schedule`);
 };
-$('removePerson').onclick=()=>{if(confirm(`Remove ${S.name}'s schedule from this device?`)){P.people.splice(P.active,1);P.active=0;sel=null;use();save()}};
-$('wipe').onclick=()=>{if(confirm('Erase all data on this device?')){P=fresh();use();save()}};
+$('removePerson').onclick=()=>{if(confirm(`Remove ${S.name}'s schedule from this device?`)){P.deleted={...P.deleted,[S.id]:Date.now()};P.people.splice(P.active,1);P.active=0;sel=null;use();save()}};
+$('wipe').onclick=()=>{if(confirm('Erase all data on this device?')){localStorage.removeItem(SKEY);P=fresh();use();resnap();save();syncStatus('Not set up')}};
 $('prev').onclick=()=>{view=new Date(Date.UTC(view.getUTCFullYear(),view.getUTCMonth()-1,1));render()};
 $('next').onclick=()=>{view=new Date(Date.UTC(view.getUTCFullYear(),view.getUTCMonth()+1,1));render()};
 $('share').onclick=async()=>{const text=`${$('big').textContent} working days to retirement!`;try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);toast('Copied')}}catch(e){}};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();sync()}});
 setInterval(render,36e5);
 view=new Date(today()*DAY);
 render();
 try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}
 navigator.storage?.persist?.();
+sync();
 if('serviceWorker'in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js');
 </script>
 </body>

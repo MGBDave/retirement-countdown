@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert'),fs=require('fs'),path=require('path');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const src=html.split('/*CORE*/')[1].split('/*ENDCORE*/')[0];
-const C=new Function(src+';return{cleanStore,cleanPerson,mergePerson,bothOff,num,iso,dow,defaults,holidays,dayInfo,tally,builtin,parseHolidayFile,clean,easter}')();
+const C=new Function(src+';return{addHolidays,mergeStores,seal,unseal,cleanStore,cleanPerson,mergePerson,bothOff,num,iso,dow,defaults,holidays,dayInfo,tally,builtin,parseHolidayFile,clean,easter}')();
 const obs=(s,y)=>[...C.holidays(s,y,y)].map(([n])=>C.iso(n));
 test('Easter and movable federal holidays',()=>{
   assert.equal(C.iso(C.easter(2027)),'2027-03-28');assert.equal(C.iso(C.easter(2028)),'2028-04-16');
@@ -63,4 +63,24 @@ test('shared days off with different schedules',()=>{
 test('receiving on a new device replaces the empty placeholder',()=>{
   const store=C.cleanStore(C.defaults());C.mergePerson(store,C.cleanPerson({app:'retirement-countdown',name:'Sam'}));
   assert.deepEqual(store.people.map(p=>p.name),['Sam']);
+});
+test('encryption round trip; wrong password fails',async()=>{
+  const t=await C.seal({a:'é'},'correct horse');assert.ok(!t.includes('é'));
+  assert.deepEqual(await C.unseal(t,'correct horse'),{a:'é'});
+  await assert.rejects(C.unseal(t,'wrong password'));
+});
+test('merge: newest wins, removals stick, placeholder dropped',()=>{
+  const P=(id,name,updated,bank=0)=>C.cleanPerson({app:'retirement-countdown',id,name,updated,bank});
+  const S=(people,deleted={})=>({app:'retirement-countdown',version:2,active:0,people,deleted});
+  let m=C.mergeStores(S([P('a','Alex',5,1),P('b','Sam',9,2)]),S([P('a','Alex',8,3),P('b','Sam',4,4)]));
+  assert.deepEqual(m.people.map(p=>p.bank),[3,2]);assert.equal(m.people[m.active].name,'Alex');
+  m=C.mergeStores(S([P('a','Alex',5)],{b:10}),S([P('a','Alex',5),P('b','Sam',9)]));
+  assert.deepEqual(m.people.map(p=>p.name),['Alex']);
+  m=C.mergeStores(S([P('z','Me',0)]),S([P('a','Alex',5)]));assert.deepEqual(m.people.map(p=>p.name),['Alex']);
+});
+test('add a holiday to both without duplicates',()=>{
+  const a=C.defaults(),b=C.defaults(),day={date:'2027-02-15',name:'Family Day'};
+  b.custom=[{...day}];
+  assert.equal(C.addHolidays([a,b],[day]),1);assert.equal(a.custom.length,1);assert.equal(b.custom.length,1);
+  assert.equal(C.addHolidays([a,b],[day]),0);
 });

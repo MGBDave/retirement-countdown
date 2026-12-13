@@ -13,6 +13,7 @@ No accounts, no server: everything stays in your browser's storage.
 - Export / import a JSON backup
 - A second profile for a partner with a different schedule, shared days off,
   and send / receive of one person's schedule (manual, no server)
+- Optional automatic sync through an encrypted file in a private GitHub repo
 - Works offline and installs to the home screen
 
 ## Use it on a phone
@@ -22,6 +23,16 @@ Host the folder on any HTTPS site (for example GitHub Pages), open the address, 
 
 Add it to the home screen *before* entering your data. On iPhone the installed app
 keeps its own storage, and Safari can clear data for sites that go unused.
+
+## Automatic sync
+1. Create a **private** repo just for data, e.g. `retirement-countdown-data`.
+2. Create a fine-grained token limited to that repo, with **Contents: Read and write**.
+   Use one token per phone so either can be revoked.
+3. In Settings → Sync, enter the repo, token and a shared password on each phone.
+
+The file is encrypted on the phone (AES-GCM, PBKDF2). The token and password are kept
+in that phone's browser storage and are never part of a backup file. The newest edit of
+each person's schedule wins.
 
 ## Holiday file formats
 `.ics` calendar files, or `.csv` / text with one `YYYY-MM-DD,Name` per line.
