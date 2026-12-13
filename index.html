@@ -51,6 +51,7 @@ button.x{min-height:36px;padding:4px 12px;color:var(--danger)}
 .who{display:flex;gap:8px;margin-top:8px}.who button{flex:1}.who:empty{display:none}
 [hidden]{display:none!important}
 .cal button.other{box-shadow:inset 0 -5px var(--ink)}
+#ver{display:block;margin:0 auto;border:0;background:none;color:var(--mut);font-size:.75rem;min-height:32px;padding:4px}
 .key{display:flex;flex-wrap:wrap;gap:10px;font-size:.8rem;margin-top:10px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;border:0;border-radius:0;background:none;min-height:56px;color:var(--mut);font-size:.85rem}
@@ -140,9 +141,10 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
   <div class="card"><h2>Holidays</h2>
     <label for="preset">Built-in set (all years)</label><select id="preset"><option value="fed">Canada – federal public service</option><option value="on">Ontario statutory</option><option value="us">US federal</option><option value="none">None</option></select>
     <label for="hrule">If a holiday lands on a day you don't work</label><select id="hrule"><option value="next">Move it to my next working day</option><option value="lose">Don't move it</option></select>
-    <label id="bothRow" hidden><input type="checkbox" id="hBoth" checked> Add to both (imported and single holidays)</label>
     <div class="btns"><button id="impHol">Import .ics or .csv</button><input type="file" id="holFile" accept=".ics,.csv,.txt,text/calendar,text/csv"></div>
     <label for="hDate">Add one holiday</label><div class="grid2"><input type="date" id="hDate"><input type="text" id="hName" placeholder="Name" maxlength="60"></div>
+    <label><input type="checkbox" id="hBoth" checked> Add to both (also applies to imports)</label>
+    <div class="mut" id="bothHint">Add a partner under People to use this.</div>
     <div class="btns"><button id="addHol">Add holiday</button></div>
     <details><summary>Holidays until your last day</summary><div class="mut">Untick any you don't get.</div><div id="holList"></div></details>
   </div>
@@ -150,6 +152,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
     <div class="btns"><button class="pri" id="export">Export</button><button id="import">Import</button><input type="file" id="impFile" accept=".json,application/json"></div>
     <div class="btns"><button class="x" id="wipe">Erase everything</button></div>
   </div>
+  <button id="ver"></button>
 </section>
 </main>
 <div id="toast" role="status"></div>
@@ -322,6 +325,7 @@ function addHolidays(people,list){
 }
 /*ENDCORE*/
 
+const VERSION='1.3';
 const KEY='retirement-countdown';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -386,7 +390,7 @@ function render(){
   $('lastDay').value=S.lastDay;$('startDay').value=S.startDay;$('countToday').checked=S.countToday;
   $('dow').innerHTML=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<label>${d}<input type="checkbox" data-dow="${i}" ${S.workDays.includes(i)?'checked':''}></label>`).join('');
   $('patList').innerHTML=S.patterns.map((p,i)=>row(`<b>${esc(p.label)}</b><br><span class="mut">${p.every===1?'Every':'Every '+p.every+(p.every===2?'nd':p.every===3?'rd':'th')} ${nice(num(p.anchor),{weekday:'long'})}, counted from ${nice(num(p.anchor))}</span>`,del('patterns',i))).join('');
-  $('bothRow').hidden=P.people.length<2;$('preset').value=S.preset;$('hrule').value=S.hrule;
+  $('hBoth').disabled=P.people.length<2;$('bothHint').hidden=P.people.length>1;$('preset').value=S.preset;$('hrule').value=S.hrule;
   const hEnd=end??t+365,rows=[];
   // skipped ones stay listed so they can be ticked again
   const all=holidays({...S,skipped:[]},new Date(t*DAY).getUTCFullYear(),new Date(hEnd*DAY).getUTCFullYear()+1);
@@ -552,6 +556,8 @@ $('sConnect').onclick=()=>{
 };
 $('sOff').onclick=()=>{localStorage.removeItem(SKEY);$('sToken').value=$('sPass').value='';syncStatus('Not set up')};
 addEventListener('online',sync);
+$('ver').textContent=`Version ${VERSION} · tap to reload`;
+$('ver').onclick=()=>location.reload();
 $('pname').onchange=e=>{S.name=e.target.value.trim()||'Me';save()};
 $('addPerson').onclick=()=>{
   const name=(prompt("Partner's name")||'').trim().slice(0,20);if(!name)return;
