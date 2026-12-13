@@ -11,6 +11,8 @@ No accounts, no server: everything stays in your browser's storage.
 - Vacation and other leave by date range, half days, and unbooked leave
 - Calendar view with tap-to-select ranges
 - Export / import a JSON backup
+- A second profile for a partner with a different schedule, shared days off,
+  and send / receive of one person's schedule (manual, no server)
 - Works offline and installs to the home screen
 
 ## Use it on a phone

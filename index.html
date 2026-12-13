@@ -48,6 +48,9 @@ button.x{min-height:36px;padding:4px 12px;color:var(--danger)}
 .cal .half{background:linear-gradient(135deg,var(--leave) 50%,var(--card) 50%)}
 .cal .past{opacity:.4}.cal .today{outline:2px solid var(--acc)}.cal .sel{outline:3px solid var(--ink)}
 .cal .last{background:var(--acc);color:var(--accink);font-weight:800}
+.who{display:flex;gap:8px;margin-top:8px}.who button{flex:1}.who:empty{display:none}
+[hidden]{display:none!important}
+.cal button.other{box-shadow:inset 0 -5px var(--ink)}
 .key{display:flex;flex-wrap:wrap;gap:10px;font-size:.8rem;margin-top:10px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;border:0;border-radius:0;background:none;min-height:56px;color:var(--mut);font-size:.85rem}
@@ -59,12 +62,14 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 <body>
 <main>
 <section id="home" class="on">
+  <div class="who"></div>
   <h1>Working days to retirement</h1>
   <div id="big">–</div>
   <div class="sub" id="sub"></div>
   <div class="card" id="setup" hidden><h2>Start here</h2>Pick your last day of work in Settings, then check your schedule.<div class="btns"><button class="pri" data-go="settings">Open Settings</button></div></div>
   <div id="stats">
     <div class="card"><div class="row"><span>Progress</span><b id="pct"></b></div><div class="bar"><i id="fill"></i></div><div class="mut" id="since"></div></div>
+    <div class="card" id="together" hidden></div>
     <div class="card" id="breakdown"></div>
     <div class="card"><h2>Coming up</h2><div id="upcoming"></div></div>
     <div class="btns"><button id="share">Share the number</button></div>
@@ -73,6 +78,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 </section>
 
 <section id="leave">
+  <div class="who"></div>
   <div class="card"><h2>Add time off</h2>
     <div class="grid2"><div><label for="from">From</label><input type="date" id="from"></div><div><label for="to">To</label><input type="date" id="to"></div></div>
     <label for="ltype">Type</label><select id="ltype"><option>Vacation</option><option>Personal</option><option>Sick</option><option>Pre-retirement leave</option><option>Other</option></select>
@@ -89,10 +95,11 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 </section>
 
 <section id="calendar">
+  <div class="who"></div>
   <div class="card">
     <div class="row"><button id="prev" aria-label="Previous month">‹</button><b id="month"></b><button id="next" aria-label="Next month">›</button></div>
     <div class="cal" id="cal"></div>
-    <div class="key"><span><i style="background:var(--hol)"></i>Holiday</span><span><i style="background:var(--leave)"></i>Time off</span><span><i style="background:var(--flex)"></i>Scheduled day off</span><span><i style="background:var(--acc)"></i>Last day</span></div>
+    <div class="key"><span><i style="background:var(--hol)"></i>Holiday</span><span><i style="background:var(--leave)"></i>Time off</span><span><i style="background:var(--flex)"></i>Scheduled day off</span><span><i style="background:var(--acc)"></i>Last day</span><span id="otherKey" hidden></span></div>
   </div>
   <div class="card" id="selBox" hidden><b id="selText"></b><div class="mut">Tap a second day to select a range.</div>
     <div class="btns"><button class="pri" data-act="vac">Vacation</button><button data-act="off">Day off</button><button data-act="work">Working day</button><button data-act="reset">Reset</button></div>
@@ -100,6 +107,13 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 </section>
 
 <section id="settings">
+  <div class="who"></div>
+  <div class="card"><h2>People</h2>
+    <label for="pname">Name for the selected schedule</label><input type="text" id="pname" maxlength="20">
+    <div class="btns"><button id="addPerson">Add partner</button><button id="removePerson" class="x">Remove this person</button></div>
+    <div class="btns"><button class="pri" id="sendOne">Send this schedule</button><button id="getOne">Receive a schedule</button></div>
+    <div class="mut">To stay in step, send your schedule after you change it. The other person taps Receive and picks the file.</div>
+  </div>
   <div class="card"><h2>Retirement</h2>
     <label for="lastDay">Last day of work</label><input type="date" id="lastDay">
     <label for="startDay">Measure progress from</label><input type="date" id="startDay">
@@ -231,6 +245,31 @@ function clean(x){
   s.bank=Math.max(0,Math.min(2000,+x.bank||0));
   return s;
 }
+const newId=()=>Math.random().toString(36).slice(2,10);
+function cleanPerson(x){const s=clean(x);s.id=String(x.id||newId()).slice(0,20);s.name=String(x.name||'Me').trim().slice(0,20)||'Me';return s}
+// Reads a full backup, a single shared schedule, or a version 1 file.
+function cleanStore(x){
+  if(!x||x.app!=='retirement-countdown')throw new Error('Not a countdown file');
+  const people=(Array.isArray(x.people)?x.people:[x]).slice(0,4).map(p=>cleanPerson({...p,app:x.app}));
+  if(!people.length)throw new Error('Empty file');
+  return{app:x.app,version:2,active:Math.max(0,Math.min(people.length-1,x.active|0)),people};
+}
+function mergePerson(store,p){
+  const only=store.people[0];
+  // a brand-new device: drop the untouched placeholder
+  if(store.people.length===1&&only.name==='Me'&&!only.lastDay&&!only.leave.length&&!only.patterns.length){store.people[0]=p;return'added'}
+  const i=store.people.findIndex(o=>o.id===p.id||(p.name!=='Me'&&o.name.toLowerCase()===p.name.toLowerCase()));
+  if(i>=0){store.people[i]=p;return'updated'}
+  if(store.people.length>=4)return'full';
+  store.people.push(p);return'added';
+}
+// Days neither person works, ignoring days that are a weekend for both.
+function bothOff(a,ha,b,hb,from,to,max){
+  const out=[];
+  for(let n=from;n<=to&&out.length<max;n++){const x=dayInfo(a,ha,n),y=dayInfo(b,hb,n);
+    if(!x.work&&!y.work&&!(x.kind==='rest'&&y.kind==='rest'))out.push({n,a:x,b:y})}
+  return out;
+}
 /*ENDCORE*/
 
 const KEY='retirement-countdown';
@@ -238,12 +277,16 @@ const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const today=()=>{const d=new Date();return ymd(d.getFullYear(),d.getMonth()+1,d.getDate())};
 const nice=(n,o={weekday:'short',month:'short',day:'numeric',year:'numeric'})=>new Date(n*DAY).toLocaleDateString('en-CA',{...o,timeZone:'UTC'});
-let S=defaults();
-try{const raw=localStorage.getItem(KEY);if(raw)S=clean(JSON.parse(raw))}catch(e){}
-if(!S.startDay)S.startDay=iso(today());
+let P,S;
+try{const raw=localStorage.getItem(KEY);if(raw)P=cleanStore(JSON.parse(raw))}catch(e){}
+function fresh(){return{app:KEY,version:2,active:0,people:[cleanPerson(defaults())]}}
+function use(){S=P.people[P.active];for(const p of P.people)if(!p.startDay)p.startDay=iso(today())}
+if(!P)P=fresh();
+use();
 let view=new Date(today()*DAY),sel=null,toastT;
 function toast(m){$('toast').textContent=m;$('toast').style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>$('toast').style.display='none',3000)}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save on this device. Export a backup.')}render()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){toast('Could not save on this device. Export a backup.')}render()}
+const otherPerson=()=>P.people.length>1?P.people[(P.active+1)%P.people.length]:null;
 const row=(a,b)=>`<div class="row"><span>${a}</span><span>${b}</span></div>`;
 const del=(k,i)=>`<button class="x" data-del="${k}" data-i="${i}" aria-label="Remove">✕</button>`;
 
@@ -263,6 +306,23 @@ function render(){
     const up=[];for(let n=t;n<=end&&up.length<5;n++){const i=dayInfo(S,hol,n);if(!['work','rest'].includes(i.kind))up.push(row(esc(i.label),nice(n,{weekday:'short',month:'short',day:'numeric'})))}
     $('upcoming').innerHTML=up.join('')||'<div class="mut">Nothing booked.</div>';
   }
+  const names=P.people.length>1?P.people.map((p,i)=>`<button data-who="${i}" class="${i===P.active?'pri':''}">${esc(p.name)}</button>`).join(''):'';
+  document.querySelectorAll('.who').forEach(el=>el.innerHTML=names);
+  $('pname').value=S.name;$('removePerson').hidden=P.people.length<2;$('addPerson').hidden=P.people.length>1;
+  const o=otherPerson();let oh=null;
+  if(o){
+    const last=Math.max(end??t,o.lastDay?num(o.lastDay):t,view/DAY+40);
+    oh=holidays(o,new Date(t*DAY).getUTCFullYear()-1,new Date(last*DAY).getUTCFullYear()+1);
+  }
+  $('together').hidden=!o||end===null;
+  if(o&&end!==null){
+    if(!o.lastDay)$('together').innerHTML=`<h2>Together</h2><div class="mut">Set ${esc(o.name)}'s last day to compare.</div>`;
+    else{
+      const oe=num(o.lastDay),mine=Math.max(0,tally(S,hol,from,end).work-S.bank),theirs=Math.max(0,tally(o,oh,o.countToday?t:t+1,oe).work-o.bank);
+      const days=bothOff(S,hol,o,oh,t,Math.min(end,oe),6);
+      $('together').innerHTML='<h2>Together</h2>'+row(esc(S.name),`<b>${mine}</b> working days`)+row(esc(o.name),`<b>${theirs}</b> working days`)+row('Both retired from',nice(Math.max(end,oe)+1))+'<h2 style="margin-top:12px">Next days you are both off</h2>'+(days.map(d=>row(nice(d.n,{weekday:'short',month:'short',day:'numeric'}),`<span class="mut">${esc(d.a.label===d.b.label?d.a.label:d.a.label+' / '+d.b.label)}</span>`)).join('')||'<div class="mut">None before the first last day.</div>');
+    }
+  }
   $('nag').hidden=!(S.leave.length+S.patterns.length)||(S.lastExport&&t-num(S.lastExport)<=30)||t-num(S.startDay)<=30;
 
   $('leaveList').innerHTML=S.leave.map((l,i)=>[l,i]).sort((a,b)=>a[0].from.localeCompare(b[0].from)).map(([l,i])=>row(`<b>${esc(l.type)}</b>${l.note?' – '+esc(l.note):''}<br><span class="mut">${nice(num(l.from))}${l.to!==l.from?' to '+nice(num(l.to)):''} · ${leaveDays(l,hol)} working day(s)</span>`,del('leave',i))).join('')||'<div class="mut">None yet.</div>';
@@ -276,7 +336,7 @@ function render(){
   const all=holidays({...S,skipped:[]},new Date(t*DAY).getUTCFullYear(),new Date(hEnd*DAY).getUTCFullYear()+1);
   for(const[n,h]of[...all].sort((a,b)=>a[0]-b[0]))if(n>=t&&n<=hEnd)rows.push(row(`<input type="checkbox" data-hol="${esc(h.key)}" ${S.skipped.includes(h.key)?'':'checked'}> ${esc(h.name)}<br><span class="mut">${nice(n)}</span>`,h.custom?`<button class="x" data-delhol="${esc(h.key)}" aria-label="Remove">✕</button>`:''));
   $('holList').innerHTML=rows.join('');
-  renderCal(hol,t,end);preview(hol);
+  renderCal(hol,t,end,oh);preview(hol);
 }
 function leaveDays(l,hol){const s={...S,leave:[],overrides:{}};let c=0;for(let n=num(l.from);n<=num(l.to);n++)c+=dayInfo(s,hol,n).work*(l.half?.5:1);return c}
 function preview(hol){
@@ -285,33 +345,48 @@ function preview(hol){
   hol=hol||holidays(S,+a.slice(0,4),+b.slice(0,4)+1);
   $('preview').textContent=a>b?'"To" is before "From".':`Uses ${leaveDays({from:a,to:b,half:$('lhalf').checked},hol)} working day(s).`;
 }
-function renderCal(hol,t,end){
+function renderCal(hol,t,end,oh){
+  const o=otherPerson();$('otherKey').hidden=!o;if(o)$('otherKey').textContent='Bar under a date: '+o.name+' is off';
   const y=view.getUTCFullYear(),m=view.getUTCMonth()+1,first=ymd(y,m,1),len=ymd(y,m+1,1)-first;
   $('month').textContent=nice(first,{month:'long',year:'numeric'});
   let h=['S','M','T','W','T','F','S'].map(d=>`<div class="hd">${d}</div>`).join('')+'<div></div>'.repeat(dow(first));
   for(let n=first;n<first+len;n++){const i=dayInfo(S,hol,n);
-    const c=[i.kind,n<t?'past':'',n===t?'today':'',n===end?'last':'',sel&&n>=sel[0]&&n<=sel[1]?'sel':''].join(' ');
+    const c=[i.kind,n<t?'past':'',n===t?'today':'',n===end?'last':'',sel&&n>=sel[0]&&n<=sel[1]?'sel':'',o&&['leave','flex','half'].includes(dayInfo(o,oh,n).kind)?'other':''].join(' ');
     h+=`<button class="${c}" data-day="${n}" title="${esc(i.label)}" aria-label="${nice(n)}: ${esc(i.label)}">${n-first+1}</button>`}
   $('cal').innerHTML=h;
   $('selBox').hidden=!sel;
   if(sel)$('selText').textContent=sel[0]===sel[1]?`${nice(sel[0])}: ${dayInfo(S,hol,sel[0]).label}`:`${nice(sel[0])} to ${nice(sel[1])}`;
 }
-async function exportData(){
-  S.lastExport=iso(today());
-  const name=`retirement-countdown-${iso(today())}.json`,blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'});
-  const file=new File([blob],name,{type:'application/json'});
-  // phones: the share sheet can save to Files or Drive; elsewhere: download
+async function sendFile(name,data,done){
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),file=new File([blob],name,{type:'application/json'});
+  // phones: the share sheet can message it or save it; elsewhere: download
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]})){
-    try{await navigator.share({files:[file]});save();return}catch(e){if(e.name==='AbortError')return}
+    try{await navigator.share({files:[file]});done();return}catch(e){if(e.name==='AbortError')return}
   }
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),10000);save();toast('Backup exported');
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);done();toast('File saved');
+}
+function exportData(){
+  const stamp=iso(today());
+  sendFile(`retirement-countdown-${stamp}.json`,{...P,people:P.people.map(p=>({...p,lastExport:stamp}))},()=>{P.people.forEach(p=>p.lastExport=stamp);save()});
+}
+function receive(text){
+  const raw=JSON.parse(text),next=cleanStore(raw);
+  if(raw.share){
+    const p=next.people[0];
+    if(!confirm(`Add or update the schedule for ${p.name}?`))return;
+    const r=mergePerson(P,p);use();save();toast(r==='full'?'Too many people saved':`${p.name} ${r}`);
+  }else{
+    if(!confirm('Replace everything on this device with this backup?'))return;
+    P=next;use();save();toast('Backup restored');
+  }
 }
 function go(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===id));scrollTo(0,0)}
 
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.go)go(d.go);
+  if(d.who){P.active=+d.who;sel=null;use();save()}
   if(d.del){if(confirm('Remove this entry?')){S[d.del].splice(+d.i,1);save()}}
   if(d.delhol){S.custom=S.custom.filter(c=>c.date+'|'+c.name!==d.delhol);save()}
   if(d.day){const n=+d.day;sel=sel&&sel[0]===sel[1]&&n!==sel[0]?[Math.min(n,sel[0]),Math.max(n,sel[0])]:[n,n];render()}
@@ -357,10 +432,22 @@ $('export').onclick=$('nagExport').onclick=exportData;
 $('import').onclick=()=>$('impFile').click();
 $('impFile').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
-  try{const next=clean(JSON.parse(await f.text()));if(!confirm('Replace everything on this device with this backup?'))return;S=next;if(!S.startDay)S.startDay=iso(today());save();toast('Backup restored')}
-  catch(err){toast('That file is not a valid backup')}
+  try{receive(await f.text())}catch(err){toast('That file is not a valid countdown file')}
 };
-$('wipe').onclick=()=>{if(confirm('Erase all data on this device?')){S=defaults();S.startDay=iso(today());save()}};
+$('getOne').onclick=()=>$('impFile').click();
+$('sendOne').onclick=()=>{
+  if(S.name==='Me')return toast('Give this schedule your name first');
+  sendFile(`schedule-${S.name.replace(/[^\p{L}\p{N}]+/gu,'-')}.json`,{...S,app:KEY,share:true},()=>{});
+};
+$('pname').onchange=e=>{S.name=e.target.value.trim()||'Me';save()};
+$('addPerson').onclick=()=>{
+  const name=(prompt("Partner's name")||'').trim().slice(0,20);if(!name)return;
+  // same holiday settings; work week, time off and last day are their own
+  P.people.push(cleanPerson({app:KEY,name,preset:S.preset,hrule:S.hrule,custom:S.custom,startDay:iso(today())}));
+  P.active=P.people.length-1;sel=null;use();save();toast(`Now set ${name}'s schedule`);
+};
+$('removePerson').onclick=()=>{if(confirm(`Remove ${S.name}'s schedule from this device?`)){P.people.splice(P.active,1);P.active=0;sel=null;use();save()}};
+$('wipe').onclick=()=>{if(confirm('Erase all data on this device?')){P=fresh();use();save()}};
 $('prev').onclick=()=>{view=new Date(Date.UTC(view.getUTCFullYear(),view.getUTCMonth()-1,1));render()};
 $('next').onclick=()=>{view=new Date(Date.UTC(view.getUTCFullYear(),view.getUTCMonth()+1,1));render()};
 $('share').onclick=async()=>{const text=`${$('big').textContent} working days to retirement!`;try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);toast('Copied')}}catch(e){}};
@@ -368,7 +455,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()})
 setInterval(render,36e5);
 view=new Date(today()*DAY);
 render();
-try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}
 navigator.storage?.persist?.();
 if('serviceWorker'in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js');
 </script>

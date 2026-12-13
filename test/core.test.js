@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert'),fs=require('fs'),path=require('path');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const src=html.split('/*CORE*/')[1].split('/*ENDCORE*/')[0];
-const C=new Function(src+';return{num,iso,dow,defaults,holidays,dayInfo,tally,builtin,parseHolidayFile,clean,easter}')();
+const C=new Function(src+';return{cleanStore,cleanPerson,mergePerson,bothOff,num,iso,dow,defaults,holidays,dayInfo,tally,builtin,parseHolidayFile,clean,easter}')();
 const obs=(s,y)=>[...C.holidays(s,y,y)].map(([n])=>C.iso(n));
 test('Easter and movable federal holidays',()=>{
   assert.equal(C.iso(C.easter(2027)),'2027-03-28');assert.equal(C.iso(C.easter(2028)),'2028-04-16');
@@ -45,4 +45,22 @@ test('backup validation',()=>{
   assert.throws(()=>C.clean({}));
   const s=C.defaults();s.lastDay='2031-06-27';s.patterns=[{anchor:'2027-01-08',every:2,label:'F'}];
   assert.deepEqual(C.clean(JSON.parse(JSON.stringify(s))),s);
+});
+test('version 1 data upgrades; a shared schedule updates the right person',()=>{
+  const v1=C.defaults();v1.lastDay='2031-06-27';
+  const store=C.cleanStore(v1);assert.equal(store.people.length,1);assert.equal(store.people[0].lastDay,'2031-06-27');
+  const b=C.cleanPerson({app:'retirement-countdown',id:'x1',name:'Sam'});
+  assert.equal(C.mergePerson(store,b),'added');
+  assert.equal(C.mergePerson(store,{...b,id:'other',name:'sam',bank:3}),'updated');
+  assert.equal(store.people.length,2);assert.equal(store.people[1].bank,3);assert.equal(store.people[0].name,'Me');
+});
+test('shared days off with different schedules',()=>{
+  const a=C.defaults(),b=C.defaults();a.preset=b.preset='none';
+  a.patterns=[{anchor:'2027-01-08',every:2,label:'A'}];b.patterns=[{anchor:'2027-01-08',every:4,label:'B'}];
+  const d=C.bothOff(a,new Map(),b,new Map(),C.num('2027-01-04'),C.num('2027-02-07'),9).map(x=>C.iso(x.n));
+  assert.deepEqual(d,['2027-01-08','2027-02-05']);
+});
+test('receiving on a new device replaces the empty placeholder',()=>{
+  const store=C.cleanStore(C.defaults());C.mergePerson(store,C.cleanPerson({app:'retirement-countdown',name:'Sam'}));
+  assert.deepEqual(store.people.map(p=>p.name),['Sam']);
 });
