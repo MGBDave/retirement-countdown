@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert'),fs=require('fs'),path=require('path');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const src=html.split('/*CORE*/')[1].split('/*ENDCORE*/')[0];
-const C=new Function(src+';return{addLeaveTo,addHolidays,mergeStores,seal,unseal,cleanStore,cleanPerson,mergePerson,bothOff,num,iso,dow,defaults,holidays,dayInfo,tally,builtin,parseHolidayFile,clean,easter}')();
+const C=new Function(src+';return{bookLeave,leaveYearOf,leavePools,unbooked,rollYear,refund,workDaysIn,addHolidays,mergeStores,seal,unseal,cleanStore,cleanPerson,mergePerson,bothOff,num,iso,dow,defaults,holidays,dayInfo,tally,builtin,parseHolidayFile,clean,easter}')();
 const obs=(s,y)=>[...C.holidays(s,y,y)].map(([n])=>C.iso(n));
 test('Easter and movable federal holidays',()=>{
   assert.equal(C.iso(C.easter(2027)),'2027-03-28');assert.equal(C.iso(C.easter(2028)),'2028-04-16');
@@ -51,8 +51,8 @@ test('version 1 data upgrades; a shared schedule updates the right person',()=>{
   const store=C.cleanStore(v1);assert.equal(store.people.length,1);assert.equal(store.people[0].lastDay,'2031-06-27');
   const b=C.cleanPerson({app:'retirement-countdown',id:'x1',name:'Sam'});
   assert.equal(C.mergePerson(store,b),'added');
-  assert.equal(C.mergePerson(store,{...b,id:'other',name:'sam',bank:3}),'updated');
-  assert.equal(store.people.length,2);assert.equal(store.people[1].bank,3);assert.equal(store.people[0].name,'Me');
+  assert.equal(C.mergePerson(store,{...b,id:'other',name:'sam',cur:3}),'updated');
+  assert.equal(store.people.length,2);assert.equal(store.people[1].cur,3);assert.equal(store.people[0].name,'Me');
 });
 test('shared days off with different schedules',()=>{
   const a=C.defaults(),b=C.defaults();a.preset=b.preset='none';
@@ -70,10 +70,10 @@ test('encryption round trip; wrong password fails',async()=>{
   await assert.rejects(C.unseal(t,'wrong password'));
 });
 test('merge: newest wins, removals stick, placeholder dropped',()=>{
-  const P=(id,name,updated,bank=0)=>C.cleanPerson({app:'retirement-countdown',id,name,updated,bank});
+  const P=(id,name,updated,cur=0)=>C.cleanPerson({app:'retirement-countdown',id,name,updated,cur});
   const S=(people,deleted={})=>({app:'retirement-countdown',version:2,active:0,people,deleted});
   let m=C.mergeStores(S([P('a','Alex',5,1),P('b','Sam',9,2)]),S([P('a','Alex',8,3),P('b','Sam',4,4)]));
-  assert.deepEqual(m.people.map(p=>p.bank),[3,2]);assert.equal(m.people[m.active].name,'Alex');
+  assert.deepEqual(m.people.map(p=>p.cur),[3,2]);assert.equal(m.people[m.active].name,'Alex');
   m=C.mergeStores(S([P('a','Alex',5)],{b:10}),S([P('a','Alex',5),P('b','Sam',9)]));
   assert.deepEqual(m.people.map(p=>p.name),['Alex']);
   m=C.mergeStores(S([P('z','Me',0)]),S([P('a','Alex',5)]));assert.deepEqual(m.people.map(p=>p.name),['Alex']);
@@ -86,12 +86,27 @@ test('add a holiday to both without duplicates',()=>{
 });
 test('book time off for both without duplicates',()=>{
   const a=C.defaults(),b=C.defaults(),e={from:'2027-03-01',to:'2027-03-05',type:'Vacation',note:'',half:false};
-  C.addLeaveTo([a,b],e);C.addLeaveTo([a,b],e);
+  C.bookLeave([a,b],e,false,null,()=>new Map(),0);C.bookLeave([a,b],e,false,null,()=>new Map(),0);
   assert.equal(a.leave.length,1);assert.equal(b.leave.length,1);assert.notEqual(a.leave[0],b.leave[0]);
 });
 test('booking time off clears "working day" marks in that range only',()=>{
   const s=C.defaults();s.overrides={'2026-12-22':'work','2027-01-05':'work'};
   const e={from:'2026-12-22',to:'2027-01-01',type:'Vacation',note:'',half:false};
-  s.leave=[{...e}];C.addLeaveTo([s],e);
+  s.leave=[{...e}];C.bookLeave([s],e,false,null,()=>new Map(),0);
   assert.deepEqual(s.overrides,{'2027-01-05':'work'});assert.equal(s.leave.length,1);
+});
+test('leave years, pools, deductions and refunds',()=>{
+  const t=C.num('2026-12-16'),p=C.defaults(),none=()=>new Map(),vac=(from,to,type='Vacation')=>({from,to,type,note:'',half:false});
+  p.leaveYear='fiscal';p.annual=20;p.oneTime=4;p.cur=5;p.lastDay='2028-02-11';
+  assert.equal(C.leaveYearOf(p,C.num('2027-03-31')).label,'F2026');assert.equal(C.leaveYearOf(p,C.num('2027-04-01')).label,'F2027');
+  C.rollYear(p,t);
+  assert.deepEqual(C.leavePools(p,t).map(x=>x.left),[5,17.5,4]);
+  C.bookLeave([p],vac('2026-12-21','2026-12-23'),true,null,none,t);
+  assert.equal(p.cur,2);assert.equal(p.leave[0].charge,3);
+  C.bookLeave([p],vac('2027-05-03','2027-05-07'),true,null,none,t);
+  C.bookLeave([p],vac('2027-06-01','2027-06-02','One-time leave'),true,1.5,none,t);
+  assert.deepEqual(C.leavePools(p,t).map(x=>x.left),[2,12.5,2.5]);assert.equal(C.unbooked(p,t),17);
+  C.refund(p,p.leave[0]);assert.equal(p.cur,5);
+  const q=C.defaults();q.annual=20;q.cur=7;q.curLabel='C2025';C.rollYear(q,t);assert.equal([q.cur,q.curLabel].join(),'20,C2026');
+  assert.equal(C.clean({app:'retirement-countdown',bank:6}).cur,6);
 });

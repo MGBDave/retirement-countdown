@@ -84,19 +84,26 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
   <div class="who"></div>
   <div class="card"><h2>Add time off</h2>
     <div class="grid2"><div><label for="from">From</label><input type="date" id="from"></div><div><label for="to">To</label><input type="date" id="to"></div></div>
-    <label for="ltype">Type</label><select id="ltype"><option>Vacation</option><option>Personal</option><option>Sick</option><option>Pre-retirement leave</option><option>Other</option></select>
+    <label for="ltype">Type</label><select id="ltype"><option>Vacation</option><option>Personal</option><option>Sick</option><option>Pre-retirement leave</option><option>One-time leave</option><option>Other</option></select>
     <label for="lnote">Note (optional)</label><input type="text" id="lnote" maxlength="80">
     <label><input type="checkbox" id="lhalf"> Half days</label>
+    <label><input type="checkbox" id="lCharge" checked> Reduce available days by</label>
+    <input type="number" id="lDays" min="0" step="0.5" inputmode="decimal" aria-label="Days to reduce by">
+    <div class="mut" id="lPool"></div>
     <label class="bothLeave" hidden><input type="checkbox" id="lBoth"> Add to both</label>
     <div class="mut" id="preview"></div>
     <div class="btns"><button class="pri" id="addLeave">Add to days off</button></div>
   </div>
   <div class="card"><h2>Booked time off</h2><div id="leaveList"></div></div>
-  <div class="card"><h2>Leave you haven't booked yet</h2>
-    <label for="bank">Days you expect to use before your last day</label><input type="number" id="bank" min="0" step="0.5" inputmode="decimal">
-    <div class="mut">Subtracted from the countdown. Lower it as you book those days above.</div>
+  <div class="card"><h2>Available annual leave and one time leave</h2>
+    <label for="lyType">Leave year</label><select id="lyType"><option value="cal">Calendar year (Jan 1 – Dec 31)</option><option value="fiscal">Fiscal year (Apr 1 – Mar 31)</option></select>
+    <label for="annual">Annual leave (days each year)</label><input type="number" id="annual" min="0" step="0.5" inputmode="decimal">
+    <label for="cur">Remaining this leave year (<span id="curName"></span>)</label><input type="number" id="cur" step="0.5" inputmode="decimal">
+    <label for="oneTime">One-time leave (days)</label><input type="number" id="oneTime" min="0" step="0.5" inputmode="decimal">
+    <div id="poolList" style="margin-top:10px"></div>
+    <div class="mut">Later years use your annual amount, prorated for the year you retire in. The total is subtracted from the countdown. Booking time off with “Reduce available days” checked takes days out of these.</div>
   </div>
-</section>
+  </section>
 
 <section id="calendar">
   <div class="who"></div>
@@ -178,7 +185,7 @@ function builtin(preset,y){
   if(preset==='us')return[[ymd(y,1,1),"New Year's Day"],[nth(y,1,1,3),'Martin Luther King Jr. Day'],[nth(y,2,1,3),"Presidents' Day"],[lastWd(y,5,1),'Memorial Day'],[ymd(y,6,19),'Juneteenth'],[ymd(y,7,4),'Independence Day'],[nth(y,9,1,1),'Labor Day'],[nth(y,10,1,2),'Columbus Day'],[ymd(y,11,11),'Veterans Day'],[nth(y,11,4,4),'Thanksgiving'],[ymd(y,12,25),'Christmas Day']];
   return[];
 }
-function defaults(){return{app:'retirement-countdown',version:1,lastDay:'',startDay:'',countToday:true,workDays:[1,2,3,4,5],patterns:[],preset:'fed',hrule:'next',custom:[],skipped:[],leave:[],overrides:{},bank:0,lastExport:''}}
+function defaults(){return{app:'retirement-countdown',version:1,lastDay:'',startDay:'',countToday:true,workDays:[1,2,3,4,5],patterns:[],preset:'fed',hrule:'next',custom:[],skipped:[],leave:[],overrides:{},leaveYear:'cal',annual:0,oneTime:0,cur:0,curLabel:'',lastExport:''}}
 const patternOff=(s,n)=>s.patterns.find(p=>{const d=n-num(p.anchor);return d%7===0&&(d/7)%p.every===0});
 const scheduled=(s,n)=>s.workDays.includes(dow(n))&&!patternOff(s,n);
 // Map of day number -> holiday, after moving built-in holidays off non-working days.
@@ -256,9 +263,11 @@ function clean(x){
   if(x.hrule==='lose')s.hrule='lose';
   s.custom=arr(x.custom).filter(c=>c&&isD(c.date)).slice(0,2000).map(c=>({date:c.date,name:str(c.name,60)}));
   s.skipped=arr(x.skipped).filter(v=>typeof v==='string');
-  s.leave=arr(x.leave).filter(l=>l&&isD(l.from)&&isD(l.to)&&l.from<=l.to).map(l=>({from:l.from,to:l.to,type:str(l.type,30),note:str(l.note,80),half:!!l.half}));
+  s.leave=arr(x.leave).filter(l=>l&&isD(l.from)&&isD(l.to)&&l.from<=l.to).map(l=>({from:l.from,to:l.to,type:str(l.type,30),note:str(l.note,80),half:!!l.half,charge:Math.max(0,Math.min(400,+l.charge||0)),pool:str(l.pool,8)}));
   for(const[k,v]of Object.entries(x.overrides||{}))if(isD(k)&&(v==='work'||v==='off'))s.overrides[k]=v;
-  s.bank=Math.max(0,Math.min(2000,+x.bank||0));
+  const dn=(v,lo,hi)=>Math.max(lo,Math.min(hi,+v||0));
+  s.leaveYear=x.leaveYear==='fiscal'?'fiscal':'cal';s.annual=dn(x.annual,0,400);s.oneTime=dn(x.oneTime,0,400);
+  s.cur=dn(x.cur??x.bank,-100,400);s.curLabel=str(x.curLabel,8);
   return s;
 }
 const newId=()=>Math.random().toString(36).slice(2,10);
@@ -327,14 +336,59 @@ function addHolidays(people,list){
   return added.size;
 }
 const sameLeave=(a,b)=>a.from===b.from&&a.to===b.to&&a.type===b.type&&a.half===b.half;
-// Books the same time off for each person who doesn't already have it.
-function addLeaveTo(people,entry){for(const p of people){
-  // booking time off replaces any earlier "working day" mark on those dates
-  for(const[k,v]of Object.entries(p.overrides))if(v==='work'&&k>=entry.from&&k<=entry.to)delete p.overrides[k];
-  if(!p.leave.some(l=>sameLeave(l,entry)))p.leave.push({...entry})}}
+const fmt=v=>String(Math.round(v*10)/10);
+// The leave year containing day n: calendar (Jan-Dec) or fiscal (Apr-Mar).
+function leaveYearOf(s,n){
+  const d=new Date(n*DAY),y=d.getUTCFullYear(),m=d.getUTCMonth()+1;
+  if(s.leaveYear==='fiscal'){const y0=m>=4?y:y-1;return{label:'F'+y0,start:ymd(y0,4,1),end:ymd(y0+1,4,1)-1,name:`Apr ${y0} – Mar ${y0+1}`}}
+  return{label:'C'+y,start:ymd(y,1,1),end:ymd(y+1,1,1)-1,name:String(y)};
+}
+const poolFor=(s,e)=>e.type==='One-time leave'?'one':leaveYearOf(s,num(e.from)).label;
+const charged=(s,pool)=>s.leave.reduce((a,l)=>a+(l.pool===pool?l.charge||0:0),0);
+// When a new leave year starts, the current-year entry resets to the annual amount less bookings.
+function rollYear(p,t){
+  if(!Number.isFinite(t))return;
+  const y=leaveYearOf(p,t);
+  if(p.curLabel===y.label)return;
+  if(p.curLabel)p.cur=p.annual-charged(p,y.label);
+  p.curLabel=y.label;
+}
+// Current year = what you entered; later years = annual (prorated for the last partial year) less bookings.
+function leavePools(s,t){
+  const y0=leaveYearOf(s,t),pools=[{key:y0.label,name:y0.name,left:s.cur,entitled:s.cur}];
+  if(s.lastDay){
+    const end=num(s.lastDay);let y=y0;
+    while(y.end<end){
+      y=leaveYearOf(s,y.end+1);
+      const frac=end>=y.end?1:(end-y.start+1)/(y.end-y.start+1),ent=Math.round(s.annual*frac*2)/2;
+      pools.push({key:y.label,name:y.name,entitled:ent,left:ent-charged(s,y.label),partial:frac<1});
+    }
+  }
+  pools.push({key:'one',name:'One-time leave',entitled:s.oneTime,left:s.oneTime-charged(s,'one')});
+  return pools;
+}
+const unbooked=(s,t)=>leavePools(s,t).reduce((a,p)=>a+Math.max(0,p.left),0);
+function workDaysIn(p,hol,from,to,half){
+  const s={...p,leave:[],overrides:{}};let c=0;
+  for(let n=num(from);n<=num(to);n++)c+=dayInfo(s,hol,n).work;
+  return half?c/2:c;
+}
+function refund(p,l){if(l&&l.charge&&l.pool===p.curLabel)p.cur+=l.charge}
+// Books the same time off for each person who doesn't already have it. charge: take days off the available leave.
+function bookLeave(people,entry,charge,manual,holFor,t){
+  for(const p of people){
+    rollYear(p,t);
+    // booking time off replaces any earlier "working day" mark on those dates
+    for(const[k,v]of Object.entries(p.overrides))if(v==='work'&&k>=entry.from&&k<=entry.to)delete p.overrides[k];
+    if(p.leave.some(l=>sameLeave(l,entry)))continue;
+    const days=charge?(manual??workDaysIn(p,holFor(p),entry.from,entry.to,entry.half)):0,pool=poolFor(p,entry);
+    p.leave.push({...entry,charge:days,pool});
+    if(days&&pool===p.curLabel)p.cur-=days;
+  }
+}
 /*ENDCORE*/
 
-const VERSION='1.5';
+const VERSION='1.6';
 const KEY='retirement-countdown';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -361,17 +415,19 @@ const del=(k,i)=>`<button class="x" data-del="${k}" data-i="${i}" aria-label="Re
 
 function render(){
   const t=today(),end=S.lastDay?num(S.lastDay):null,from=S.countToday?t:t+1;
+  P.people.forEach(p=>rollYear(p,t));
+  const avail=unbooked(S,t),pools=leavePools(S,t);
   const hol=holidays(S,new Date(Math.min(t,num(S.startDay))*DAY).getUTCFullYear(),new Date(Math.max(end??t,view/DAY,t)*DAY).getUTCFullYear()+1);
   $('setup').hidden=end!==null;$('stats').hidden=end===null;
   if(end===null){$('big').textContent='–';$('sub').textContent=''}
   else{
-    const c=tally(S,hol,from,end),left=Math.max(0,c.work-S.bank);
+    const c=tally(S,hol,from,end),left=Math.max(0,c.work-avail);
     $('big').textContent=left.toLocaleString('en-CA');$('big').className=String(left).length>3?'long':'';
     const cal=c.total,mo=cal/30.4375;
     $('sub').innerHTML=end<t?'🎉 You are retired. Enjoy it.':`Last day: <b>${nice(end)}</b><br>${cal.toLocaleString()} calendar days · ${Math.floor(cal/7)} weeks · ${mo.toFixed(1)} months`;
-    const all=tally(S,hol,num(S.startDay),end).work-S.bank,p=all>0?Math.min(100,Math.max(0,100*(1-left/all))):100;
+    const all=tally(S,hol,num(S.startDay),end).work-avail,p=all>0?Math.min(100,Math.max(0,100*(1-left/all))):100;
     $('pct').textContent=p.toFixed(1)+'%';$('fill').style.width=p+'%';$('since').textContent='Since '+nice(num(S.startDay));
-    $('breakdown').innerHTML='<h2>Where the days go</h2>'+row('Calendar days left',c.total)+row('Weekends and non-work days',c.rest)+row('Scheduled days off',c.flex)+row('Holidays',c.hol)+row('Booked time off',c.leave)+(S.bank?row('Unbooked leave',S.bank):'')+row('<b>Working days</b>','<b>'+left+'</b>');
+    $('breakdown').innerHTML='<h2>Where the days go</h2>'+row('Calendar days left',c.total)+row('Weekends and non-work days',c.rest)+row('Scheduled days off',c.flex)+row('Holidays',c.hol)+row('Booked time off',c.leave)+(avail?row('Leave still available',fmt(avail)):'')+row('<b>Working days</b>','<b>'+left+'</b>');
     const up=[];for(let n=t;n<=end&&up.length<5;n++){const i=dayInfo(S,hol,n);if(!['work','rest'].includes(i.kind))up.push(row(esc(i.label),nice(n,{weekday:'short',month:'short',day:'numeric'})))}
     $('upcoming').innerHTML=up.join('')||'<div class="mut">Nothing booked.</div>';
   }
@@ -387,15 +443,16 @@ function render(){
   if(o&&end!==null){
     if(!o.lastDay)$('together').innerHTML=`<h2>Together</h2><div class="mut">Set ${esc(o.name)}'s last day to compare.</div>`;
     else{
-      const oe=num(o.lastDay),mine=Math.max(0,tally(S,hol,from,end).work-S.bank),theirs=Math.max(0,tally(o,oh,o.countToday?t:t+1,oe).work-o.bank);
+      const oe=num(o.lastDay),mine=Math.max(0,tally(S,hol,from,end).work-avail),theirs=Math.max(0,tally(o,oh,o.countToday?t:t+1,oe).work-unbooked(o,t));
       const days=bothOff(S,hol,o,oh,t,Math.min(end,oe),6);
       $('together').innerHTML='<h2>Together</h2>'+row(esc(S.name),`<b>${mine}</b> working days`)+row(esc(o.name),`<b>${theirs}</b> working days`)+row('Both retired from',nice(Math.max(end,oe)+1))+'<h2 style="margin-top:12px">Next days you are both off</h2>'+(days.map(d=>row(nice(d.n,{weekday:'short',month:'short',day:'numeric'}),`<span class="mut">${esc(d.a.label===d.b.label?d.a.label:d.a.label+' / '+d.b.label)}</span>`)).join('')||'<div class="mut">None before the first last day.</div>');
     }
   }
   $('nag').hidden=!(S.leave.length+S.patterns.length)||(S.lastExport&&t-num(S.lastExport)<=30)||t-num(S.startDay)<=30;
 
-  $('leaveList').innerHTML=S.leave.map((l,i)=>[l,i]).sort((a,b)=>a[0].from.localeCompare(b[0].from)).map(([l,i])=>row(`<b>${esc(l.type)}</b>${l.note?' – '+esc(l.note):''}<br><span class="mut">${nice(num(l.from))}${l.to!==l.from?' to '+nice(num(l.to)):''} · ${leaveDays(l,hol)} working day(s)${markedWork(l)?` · <b>${markedWork(l)} marked as working</b>`:''}</span>`,del('leave',i))).join('')||'<div class="mut">None yet.</div>';
-  $('bank').value=S.bank||'';
+  $('leaveList').innerHTML=S.leave.map((l,i)=>[l,i]).sort((a,b)=>a[0].from.localeCompare(b[0].from)).map(([l,i])=>row(`<b>${esc(l.type)}</b>${l.note?' – '+esc(l.note):''}<br><span class="mut">${nice(num(l.from))}${l.to!==l.from?' to '+nice(num(l.to)):''} · ${leaveDays(l,hol)} working day(s)${l.charge?` · ${fmt(l.charge)} deducted`:''}${markedWork(l)?` · <b>${markedWork(l)} marked as working</b>`:''}</span>`,del('leave',i))).join('')||'<div class="mut">None yet.</div>';
+  $('lyType').value=S.leaveYear;$('annual').value=S.annual||'';$('oneTime').value=S.oneTime||'';$('cur').value=S.cur||'';$('curName').textContent=pools[0].name;
+  $('poolList').innerHTML=pools.slice(1).filter(p=>p.entitled||p.left).map(p=>row(esc(p.name)+(p.partial?`<br><span class="mut">Partial year: ${fmt(p.entitled)} of ${fmt(S.annual)} days</span>`:''),`<b>${fmt(Math.max(0,p.left))}</b>`)).join('')+row('<b>Total available</b>',`<b>${fmt(avail)}</b>`);
   $('lastDay').value=S.lastDay;$('startDay').value=S.startDay;$('countToday').checked=S.countToday;
   $('dow').innerHTML=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=>`<label>${d}<input type="checkbox" data-dow="${i}" ${S.workDays.includes(i)?'checked':''}></label>`).join('');
   $('patList').innerHTML=S.patterns.map((p,i)=>row(`<b>${esc(p.label)}</b><br><span class="mut">${p.every===1?'Every':'Every '+p.every+(p.every===2?'nd':p.every===3?'rd':'th')} ${nice(num(p.anchor),{weekday:'long'})}, counted from ${nice(num(p.anchor))}</span>`,del('patterns',i))).join('');
@@ -408,12 +465,16 @@ function render(){
   renderCal(hol,t,end,oh);preview(hol);
 }
 const markedWork=l=>Object.entries(S.overrides).filter(([k,v])=>v==='work'&&k>=l.from&&k<=l.to).length;
-function leaveDays(l,hol){const s={...S,leave:[],overrides:{}};let c=0;for(let n=num(l.from);n<=num(l.to);n++)c+=dayInfo(s,hol,n).work*(l.half?.5:1);return c}
+const leaveDays=(l,hol)=>workDaysIn(S,hol,l.from,l.to,l.half);
 function preview(hol){
-  const a=$('from').value,b=$('to').value;
-  if(!a||!b){$('preview').textContent='';return}
-  hol=hol||holidays(S,+a.slice(0,4),+b.slice(0,4)+1);
-  $('preview').textContent=a>b?'"To" is before "From".':`Uses ${leaveDays({from:a,to:b,half:$('lhalf').checked},hol)} working day(s).`;
+  const a=$('from').value,b=$('to').value,box=$('lDays');
+  if(!a||!b){$('preview').textContent=$('lPool').textContent='';if(box.dataset.edited!=='1')box.value='';return}
+  hol=hol||holidays(S,+a.slice(0,4)-1,+b.slice(0,4)+1);
+  const n=workDaysIn(S,hol,a,b,$('lhalf').checked);
+  $('preview').textContent=a>b?'"To" is before "From".':`Uses ${fmt(n)} working day(s).`;
+  if(box.dataset.edited!=='1')box.value=a>b?'':n;
+  const key=poolFor(S,{type:$('ltype').value,from:a}),pl=leavePools(S,today()).find(p=>p.key===key);
+  $('lPool').textContent=!$('lCharge').checked?'':pl?`Comes out of ${pl.name}: ${fmt(pl.left)} available now.`:'Outside your leave years, so no leave is reduced.';
 }
 function renderCal(hol,t,end,oh){
   const o=otherPerson();$('otherKey').hidden=!o;if(o)$('otherKey').textContent='Bar under a date: '+o.name+' is off';
@@ -502,18 +563,19 @@ document.addEventListener('click',e=>{
   if(d.who){P.active=+d.who;sel=null;use();save()}
   if(d.del){if(confirm('Remove this entry?')){
     const[gone]=S[d.del].splice(+d.i,1),o=otherPerson();
-    if(d.del==='leave'&&o){const i=o.leave.findIndex(l=>sameLeave(l,gone));if(i>=0&&confirm(`${o.name} has the same time off. Remove it there too?`))o.leave.splice(i,1)}
+    if(d.del==='leave')refund(S,gone);
+    if(d.del==='leave'&&o){const i=o.leave.findIndex(l=>sameLeave(l,gone));if(i>=0&&confirm(`${o.name} has the same time off. Remove it there too?`))refund(o,o.leave.splice(i,1)[0])}
     save()}}
   if(d.delhol){S.custom=S.custom.filter(c=>c.date+'|'+c.name!==d.delhol);save()}
   if(d.day){const n=+d.day;sel=sel&&sel[0]===sel[1]&&n!==sel[0]?[Math.min(n,sel[0]),Math.max(n,sel[0])]:[n,n];render()}
   if(d.act&&sel){
     const[a,z]=sel;
-    if(d.act==='vac'){addLeaveTo(leavePeople('cBoth'),{from:iso(a),to:iso(z),type:'Vacation',note:'',half:false});$('cBoth').checked=false}
+    if(d.act==='vac'){const f=iso(a),e2=iso(z);bookLeave(leavePeople('cBoth'),{from:f,to:e2,type:'Vacation',note:'',half:false},true,null,holFor(f,e2),today());$('cBoth').checked=false}
     else if(d.act==='reset'){
       // first clear day marks; only offer to delete bookings when there are none
       let cleared=0;for(let n=a;n<=z;n++)if(S.overrides[iso(n)]){delete S.overrides[iso(n)];cleared++}
       const keep=S.leave.filter(l=>num(l.to)<a||num(l.from)>z);
-      if(!cleared&&keep.length<S.leave.length&&confirm('Delete the whole time-off booking(s) covering these dates?'))S.leave=keep;
+      if(!cleared&&keep.length<S.leave.length&&confirm('Delete the whole time-off booking(s) covering these dates?')){S.leave.filter(l=>!keep.includes(l)).forEach(l=>refund(S,l));S.leave=keep}
     }else for(let n=a;n<=z;n++)S.overrides[iso(n)]=d.act;
     sel=null;save();
   }
@@ -525,16 +587,21 @@ document.addEventListener('change',e=>{
 });
 for(const k of['lastDay','startDay','preset','hrule'])$(k).onchange=e=>{S[k]=e.target.value||(k==='startDay'?iso(today()):'');save()};
 $('countToday').onchange=e=>{S.countToday=e.target.checked;save()};
-$('bank').onchange=e=>{S.bank=Math.max(0,+e.target.value||0);save()};
+$('annual').onchange=e=>{S.annual=Math.max(0,+e.target.value||0);save()};
+$('oneTime').onchange=e=>{S.oneTime=Math.max(0,+e.target.value||0);save()};
+$('cur').onchange=e=>{S.cur=+e.target.value||0;save()};
+$('lyType').onchange=e=>{S.leaveYear=e.target.value;S.curLabel='';for(const l of S.leave)if(l.charge)l.pool=poolFor(S,l);save()};
 $('from').onchange=()=>{if(!$('to').value||$('to').value<$('from').value)$('to').value=$('from').value;$('to').min=$('from').value;preview()};
-$('to').onchange=$('lhalf').onchange=()=>preview();
+$('to').onchange=$('lhalf').onchange=$('ltype').onchange=$('lCharge').onchange=()=>preview();
+$('lDays').onchange=()=>{$('lDays').dataset.edited='1'};
 $('addLeave').onclick=()=>{
   const from=$('from').value,to=$('to').value;
   if(!from||!to||to<from)return toast('Pick a From and To date');
   const who=leavePeople('lBoth');
   if(who.some(p=>p.leave.some(l=>l.from<=to&&l.to>=from))&&!confirm('This overlaps time off already booked. Add anyway?'))return;
-  addLeaveTo(who,{from,to,type:$('ltype').value,note:$('lnote').value.trim(),half:$('lhalf').checked});
-  $('from').value=$('to').value=$('lnote').value='';$('lhalf').checked=$('lBoth').checked=false;save();toast('Added');
+  const manual=$('lDays').dataset.edited==='1'?Math.max(0,+$('lDays').value||0):null;
+  bookLeave(who,{from,to,type:$('ltype').value,note:$('lnote').value.trim(),half:$('lhalf').checked},$('lCharge').checked,manual,holFor(from,to),today());
+  $('from').value=$('to').value=$('lnote').value='';$('lhalf').checked=$('lBoth').checked=false;delete $('lDays').dataset.edited;$('lDays').value='';$('lCharge').checked=true;save();toast('Added');
 };
 $('addPat').onclick=()=>{
   const a=$('pAnchor').value;if(!a)return toast('Pick a date you have off');
@@ -542,6 +609,7 @@ $('addPat').onclick=()=>{
   $('pAnchor').value=$('pLabel').value='';save();toast('Added');
 };
 const leavePeople=box=>P.people.length>1&&$(box).checked?P.people:[S];
+const holFor=(from,to)=>p=>holidays(p,+from.slice(0,4)-1,+to.slice(0,4)+1);
 const holidayPeople=()=>P.people.length>1&&$('hBoth').checked?P.people:[S];
 $('addHol').onclick=()=>{
   const date=$('hDate').value;if(!date)return toast('Pick a date');
