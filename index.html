@@ -388,7 +388,7 @@ function bookLeave(people,entry,charge,manual,holFor,t){
 }
 /*ENDCORE*/
 
-const VERSION='1.6';
+const VERSION='1.7';
 const KEY='retirement-countdown';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -415,7 +415,8 @@ const del=(k,i)=>`<button class="x" data-del="${k}" data-i="${i}" aria-label="Re
 
 function render(){
   const t=today(),end=S.lastDay?num(S.lastDay):null,from=S.countToday?t:t+1;
-  P.people.forEach(p=>rollYear(p,t));
+  // the automatic leave-year roll is not an edit, so it must not make this copy look newer
+  P.people.forEach(p=>{const same=snap.get(p.id)===sig(p);rollYear(p,t);if(same)snap.set(p.id,sig(p))});
   const avail=unbooked(S,t),pools=leavePools(S,t);
   const hol=holidays(S,new Date(Math.min(t,num(S.startDay))*DAY).getUTCFullYear(),new Date(Math.max(end??t,view/DAY,t)*DAY).getUTCFullYear()+1);
   $('setup').hidden=end!==null;$('stats').hidden=end===null;
