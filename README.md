@@ -10,6 +10,7 @@ No accounts, no server: everything stays in your browser's storage.
 - Import holidays from `.ics` or `.csv`; add or untick single holidays
 - Vacation and other leave by date range, half days, and unbooked leave
 - Annual and one-time leave pools per person (calendar or Apr–Mar leave year), reduced when you book time off
+- Rotating vacation scenes behind the countdown (original SVG artwork in `images/`; per-person on/off)
 - Calendar view with tap-to-select ranges
 - Export / import a JSON backup
 - A second profile for a partner with a different schedule, shared days off,

@@ -110,3 +110,7 @@ test('leave years, pools, deductions and refunds',()=>{
   const q=C.defaults();q.annual=20;q.cur=7;q.curLabel='C2025';C.rollYear(q,t);assert.equal([q.cur,q.curLabel].join(),'20,C2026');
   assert.equal(C.clean({app:'retirement-countdown',bank:6}).cur,6);
 });
+test('vacation pictures default on and stay off when switched off',()=>{
+  const x=C.clean({app:'retirement-countdown'});assert.equal(x.photos,true);
+  assert.equal(C.clean({app:'retirement-countdown',photos:false}).photos,false);
+});

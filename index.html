@@ -11,15 +11,24 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <style>
-:root{--bg:#f4f1ea;--card:#fff;--ink:#17242b;--mut:#66747b;--line:#dcd8ce;--acc:#0f6b66;--accink:#fff;--hol:#f3c969;--leave:#8fc7ee;--flex:#c9b6ee;--danger:#b3372f}
-@media(prefers-color-scheme:dark){:root{--bg:#0e1719;--card:#172326;--ink:#e9eeee;--mut:#93a4a8;--line:#2b3b3f;--acc:#4fc3b8;--accink:#06201e;--hol:#8a6a14;--leave:#1f5c85;--flex:#534085;--danger:#ff8a80}}
+:root{--bg:#f4f1ea;--card:#fff;--ink:#17242b;--mut:#66747b;--line:#dcd8ce;--acc:#0f6b66;--accink:#fff;--hol:#f3c969;--leave:#8fc7ee;--flex:#c9b6ee;--danger:#b3372f;--plate:rgba(255,255,255,.92)}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1719;--card:#172326;--ink:#e9eeee;--mut:#93a4a8;--line:#2b3b3f;--acc:#4fc3b8;--accink:#06201e;--hol:#8a6a14;--leave:#1f5c85;--flex:#534085;--danger:#ff8a80;--plate:rgba(23,35,38,.9)}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}
 main{max-width:560px;margin:0 auto;padding:12px}
 section{display:none}section.on{display:block}
 h1{font-size:1.05rem;text-transform:uppercase;letter-spacing:.12em;color:var(--mut);text-align:center;margin:28px 0 0}
 h2{font-size:1.05rem;margin:0 0 8px}
-#big{font-size:min(38vw,200px);font-weight:800;line-height:1.05;text-align:center;color:var(--acc);font-variant-numeric:tabular-nums;letter-spacing:-.04em;margin:8px 0}
+#hero{position:relative;border-radius:18px;overflow:hidden;margin:12px 0;padding:18px 10px 16px}
+#heroImgs{position:absolute;inset:0;background:linear-gradient(135deg,#2c6e7a,#e8a860)}
+#heroImgs i{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity 1.6s}
+#heroImgs i.on{opacity:1}
+#heroBody{position:relative}
+#hero h1{display:table;margin:0 auto;background:var(--plate);border-radius:999px;padding:6px 16px;font-size:.9rem}
+#bigWrap{padding:2px 14px;width:fit-content;min-width:62%;max-width:100%;margin:14px auto 0;background:var(--plate);border:4px solid var(--acc);border-radius:20px;box-shadow:0 6px 24px rgba(0,0,0,.28)}
+#hero .sub{width:fit-content;max-width:100%;margin:12px auto 0;background:var(--plate);border-radius:12px;padding:6px 12px}
+#hero .sub:empty{display:none}
+#big{font-size:min(34vw,190px);font-weight:800;line-height:1.05;text-align:center;color:var(--acc);font-variant-numeric:tabular-nums;letter-spacing:-.04em;margin:0}
 #big.long{font-size:min(28vw,150px)}
 .sub{text-align:center;color:var(--mut)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
@@ -65,9 +74,9 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 <main>
 <section id="home" class="on">
   <div class="who"></div>
-  <h1>Working days to retirement</h1>
-  <div id="big">–</div>
-  <div class="sub" id="sub"></div>
+  <div id="hero"><div id="heroImgs" aria-hidden="true"><i></i><i></i></div><div id="heroBody"><h1>Working days to retirement</h1>
+  <div id="bigWrap"><div id="big">–</div></div>
+  <div class="sub" id="sub"></div></div></div>
   <div class="card" id="setup" hidden><h2>Start here</h2>Pick your last day of work in Settings, then check your schedule.<div class="btns"><button class="pri" data-go="settings">Open Settings</button></div></div>
   <div id="stats">
     <div class="card"><div class="row"><span>Progress</span><b id="pct"></b></div><div class="bar"><i id="fill"></i></div><div class="mut" id="since"></div></div>
@@ -138,6 +147,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
     <label for="lastDay">Last day of work</label><input type="date" id="lastDay">
     <label for="startDay">Measure progress from</label><input type="date" id="startDay">
     <label><input type="checkbox" id="countToday"> Count today until it's over</label>
+    <label><input type="checkbox" id="photos"> Show vacation pictures behind the countdown</label>
   </div>
   <div class="card"><h2>Regular work week</h2><div class="dow" id="dow"></div></div>
   <div class="card"><h2>Special schedules</h2><div id="patList"></div>
@@ -185,7 +195,7 @@ function builtin(preset,y){
   if(preset==='us')return[[ymd(y,1,1),"New Year's Day"],[nth(y,1,1,3),'Martin Luther King Jr. Day'],[nth(y,2,1,3),"Presidents' Day"],[lastWd(y,5,1),'Memorial Day'],[ymd(y,6,19),'Juneteenth'],[ymd(y,7,4),'Independence Day'],[nth(y,9,1,1),'Labor Day'],[nth(y,10,1,2),'Columbus Day'],[ymd(y,11,11),'Veterans Day'],[nth(y,11,4,4),'Thanksgiving'],[ymd(y,12,25),'Christmas Day']];
   return[];
 }
-function defaults(){return{app:'retirement-countdown',version:1,lastDay:'',startDay:'',countToday:true,workDays:[1,2,3,4,5],patterns:[],preset:'fed',hrule:'next',custom:[],skipped:[],leave:[],overrides:{},leaveYear:'cal',annual:0,oneTime:0,cur:0,curLabel:'',lastExport:''}}
+function defaults(){return{app:'retirement-countdown',version:1,lastDay:'',startDay:'',countToday:true,workDays:[1,2,3,4,5],patterns:[],preset:'fed',hrule:'next',custom:[],skipped:[],leave:[],overrides:{},photos:true,leaveYear:'cal',annual:0,oneTime:0,cur:0,curLabel:'',lastExport:''}}
 const patternOff=(s,n)=>s.patterns.find(p=>{const d=n-num(p.anchor);return d%7===0&&(d/7)%p.every===0});
 const scheduled=(s,n)=>s.workDays.includes(dow(n))&&!patternOff(s,n);
 // Map of day number -> holiday, after moving built-in holidays off non-working days.
@@ -256,7 +266,7 @@ function clean(x){
   const isD=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(num(v))&&v>'1950'&&v<'2101';
   const str=(v,n)=>String(v??'').slice(0,n),arr=v=>Array.isArray(v)?v:[];
   for(const k of['lastDay','startDay','lastExport'])if(isD(x[k]))s[k]=x[k];
-  s.countToday=x.countToday!==false;
+  s.countToday=x.countToday!==false;s.photos=x.photos!==false;
   if(Array.isArray(x.workDays))s.workDays=[0,1,2,3,4,5,6].filter(d=>x.workDays.includes(d));
   s.patterns=arr(x.patterns).filter(p=>p&&isD(p.anchor)&&[1,2,3,4].includes(p.every)).map(p=>({anchor:p.anchor,every:p.every,label:str(p.label,40)}));
   if(['fed','on','us','none'].includes(x.preset))s.preset=x.preset;
@@ -388,7 +398,7 @@ function bookLeave(people,entry,charge,manual,holFor,t){
 }
 /*ENDCORE*/
 
-const VERSION='1.7';
+const VERSION='1.8';
 const KEY='retirement-countdown';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -413,6 +423,18 @@ const otherPerson=()=>P.people.length>1?P.people[(P.active+1)%P.people.length]:n
 const row=(a,b)=>`<div class="row"><span>${a}</span><span>${b}</span></div>`;
 const del=(k,i)=>`<button class="x" data-del="${k}" data-i="${i}" aria-label="Remove">✕</button>`;
 
+const IMAGES=['beach-sunset','mountain-lake','tropical-island','northern-lights','desert-dunes','harbour-dusk'].map(n=>`images/${n}.svg`);
+let heroI=-1,heroTimer=0,heroLayer=0;
+function heroNext(){
+  const el=$('heroImgs').children;heroI=heroI<0?today()%IMAGES.length:(heroI+1)%IMAGES.length;
+  heroLayer=1-heroLayer;el[heroLayer].style.backgroundImage=`url(${IMAGES[heroI]})`;el[heroLayer].classList.add('on');el[1-heroLayer].classList.remove('on');
+}
+function heroUpdate(){
+  const box=$('heroImgs');box.hidden=!S.photos;
+  if(!S.photos){clearInterval(heroTimer);heroTimer=0;return}
+  if(heroI<0)heroNext();
+  if(!heroTimer&&!matchMedia('(prefers-reduced-motion:reduce)').matches)heroTimer=setInterval(()=>{if(!document.hidden)heroNext()},12000);
+}
 function render(){
   const t=today(),end=S.lastDay?num(S.lastDay):null,from=S.countToday?t:t+1;
   // the automatic leave-year roll is not an edit, so it must not make this copy look newer
@@ -452,6 +474,7 @@ function render(){
   $('nag').hidden=!(S.leave.length+S.patterns.length)||(S.lastExport&&t-num(S.lastExport)<=30)||t-num(S.startDay)<=30;
 
   $('leaveList').innerHTML=S.leave.map((l,i)=>[l,i]).sort((a,b)=>a[0].from.localeCompare(b[0].from)).map(([l,i])=>row(`<b>${esc(l.type)}</b>${l.note?' – '+esc(l.note):''}<br><span class="mut">${nice(num(l.from))}${l.to!==l.from?' to '+nice(num(l.to)):''} · ${leaveDays(l,hol)} working day(s)${l.charge?` · ${fmt(l.charge)} deducted`:''}${markedWork(l)?` · <b>${markedWork(l)} marked as working</b>`:''}</span>`,del('leave',i))).join('')||'<div class="mut">None yet.</div>';
+  $('photos').checked=S.photos;heroUpdate();
   $('lyType').value=S.leaveYear;$('annual').value=S.annual||'';$('oneTime').value=S.oneTime||'';$('cur').value=S.cur||'';$('curName').textContent=pools[0].name;
   $('poolList').innerHTML=pools.slice(1).filter(p=>p.entitled||p.left).map(p=>row(esc(p.name)+(p.partial?`<br><span class="mut">Partial year: ${fmt(p.entitled)} of ${fmt(S.annual)} days</span>`:''),`<b>${fmt(Math.max(0,p.left))}</b>`)).join('')+row('<b>Total available</b>',`<b>${fmt(avail)}</b>`);
   $('lastDay').value=S.lastDay;$('startDay').value=S.startDay;$('countToday').checked=S.countToday;
@@ -587,6 +610,7 @@ document.addEventListener('change',e=>{
   if(x.dataset.hol){S.skipped=S.skipped.filter(k=>k!==x.dataset.hol);if(!x.checked)S.skipped.push(x.dataset.hol);save()}
 });
 for(const k of['lastDay','startDay','preset','hrule'])$(k).onchange=e=>{S[k]=e.target.value||(k==='startDay'?iso(today()):'');save()};
+$('photos').onchange=e=>{S.photos=e.target.checked;save()};
 $('countToday').onchange=e=>{S.countToday=e.target.checked;save()};
 $('annual').onchange=e=>{S.annual=Math.max(0,+e.target.value||0);save()};
 $('oneTime').onchange=e=>{S.oneTime=Math.max(0,+e.target.value||0);save()};
