@@ -79,7 +79,8 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
   <div class="sub" id="sub"></div></div></div>
   <div class="card" id="setup" hidden><h2>Start here</h2>Pick your last day of work in Settings, then check your schedule.<div class="btns"><button class="pri" data-go="settings">Open Settings</button></div></div>
   <div id="stats">
-    <div class="card"><div class="row"><span>Progress</span><b id="pct"></b></div><div class="bar"><i id="fill"></i></div><div class="mut" id="since"></div></div>
+    <div class="card"><div class="row"><span>Working days progress</span><b id="pct"></b></div><div class="bar"><i id="fill"></i></div>
+      <div class="row"><span>All days progress</span><b id="pct2"></b></div><div class="bar"><i id="fill2"></i></div><div class="mut" id="since"></div></div>
     <div class="card" id="together" hidden></div>
     <div class="card" id="breakdown"></div>
     <div class="card"><h2>Coming up</h2><div id="upcoming"></div></div>
@@ -398,7 +399,7 @@ function bookLeave(people,entry,charge,manual,holFor,t){
 }
 /*ENDCORE*/
 
-const VERSION='1.8';
+const VERSION='1.9';
 const KEY='retirement-countdown';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -449,7 +450,9 @@ function render(){
     const cal=c.total,mo=cal/30.4375;
     $('sub').innerHTML=end<t?'🎉 You are retired. Enjoy it.':`Last day: <b>${nice(end)}</b><br>${cal.toLocaleString()} calendar days · ${Math.floor(cal/7)} weeks · ${mo.toFixed(1)} months`;
     const all=tally(S,hol,num(S.startDay),end).work-avail,p=all>0?Math.min(100,Math.max(0,100*(1-left/all))):100;
-    $('pct').textContent=p.toFixed(1)+'%';$('fill').style.width=p+'%';$('since').textContent='Since '+nice(num(S.startDay));
+    $('pct').textContent=p.toFixed(1)+'%';$('fill').style.width=p+'%';
+    const s0=num(S.startDay),span=end-s0+1,p2=span>0?Math.min(100,Math.max(0,100*(t-s0)/span)):100;
+    $('pct2').textContent=p2.toFixed(1)+'%';$('fill2').style.width=p2+'%';$('since').textContent='Since '+nice(num(S.startDay));
     $('breakdown').innerHTML='<h2>Where the days go</h2>'+row('Calendar days left',c.total)+row('Weekends and non-work days',c.rest)+row('Scheduled days off',c.flex)+row('Holidays',c.hol)+row('Booked time off',c.leave)+(avail?row('Leave still available',fmt(avail)):'')+row('<b>Working days</b>','<b>'+left+'</b>');
     const up=[];for(let n=t;n<=end&&up.length<5;n++){const i=dayInfo(S,hol,n);if(!['work','rest'].includes(i.kind))up.push(row(esc(i.label),nice(n,{weekday:'short',month:'short',day:'numeric'})))}
     $('upcoming').innerHTML=up.join('')||'<div class="mut">Nothing booked.</div>';
